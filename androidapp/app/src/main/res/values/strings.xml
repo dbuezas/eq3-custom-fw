@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">eQ-3 thermostat</string>
+    <string name="scaffold_message">Android app scaffold</string>
+</resources>
