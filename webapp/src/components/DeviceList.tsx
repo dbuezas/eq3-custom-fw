@@ -429,11 +429,25 @@ export function DeviceList() {
                       variant="outline"
                       onClick={() => selectAndroidDevice(candidate.id)}
                     >
-                      <span className="min-w-0 truncate">
-                        {candidate.name || 'Thermostat'} · {candidate.id.slice(-4).toUpperCase()}
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate">
+                          {candidate.name || 'Thermostat'} · {candidate.id.slice(-4).toUpperCase()}
+                        </span>
+                        <span
+                          className="mt-1 block text-xs"
+                          style={{ color: ageTint(Math.max(0, now - candidate.lastSeenAt) / 1000) }}
+                        >
+                          Heard {ago(candidate.lastSeenAt, now)}
+                        </span>
                       </span>
-                      <span className="ml-3 shrink-0 text-muted-foreground">
-                        {candidate.rssi} dBm
+                      <span className="ml-3 flex shrink-0 items-center gap-2">
+                        <SignalMeter rssi={candidate.rssi} />
+                        <span className="text-right">
+                          <span className="block text-xs" style={{ color: signalTint(candidate.rssi) }}>
+                            {candidate.rssi} dBm
+                          </span>
+                          <span className="block text-[10px] text-muted-foreground">signal</span>
+                        </span>
                       </span>
                     </Button>
                   </li>
@@ -620,6 +634,23 @@ function Age({ at, now }: { at: number | null; now: number }) {
     >
       {at === null ? '—' : ago(at, now)}
     </Badge>
+  )
+}
+
+function SignalMeter({ rssi }: { rssi: number }) {
+  const filled = rssi >= -60 ? 4 : rssi >= -70 ? 3 : rssi >= -80 ? 2 : 1
+  const heights = ['h-1', 'h-2', 'h-3', 'h-4']
+
+  return (
+    <span role="img" aria-label={`Signal strength ${rssi} dBm`} className="flex h-4 items-end gap-0.5">
+      {heights.map((height, index) => (
+        <span
+          key={height}
+          className={cn('w-1 rounded-t-sm', height, index < filled ? '' : 'bg-muted-foreground/25')}
+          style={index < filled ? { backgroundColor: signalTint(rssi) } : undefined}
+        />
+      ))}
+    </span>
   )
 }
 

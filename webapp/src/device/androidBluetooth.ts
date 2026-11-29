@@ -45,6 +45,7 @@ export type AndroidDeviceCandidate = {
   id: string
   name: string | null
   rssi: number
+  lastSeenAt: number
 }
 
 export const androidCandidatesAtom = atom<AndroidDeviceCandidate[]>([])
@@ -118,13 +119,15 @@ function receiveNativeEvent(event: AndroidEvent) {
 
   if (event.event === 'deviceFound') {
     if (typeof data.id !== 'string' || typeof data.rssi !== 'number') return
+    const seenAt = Date.now()
     const candidate: AndroidDeviceCandidate = {
       id: data.id,
       name: typeof data.name === 'string' ? data.name : null,
       rssi: data.rssi,
+      lastSeenAt: seenAt,
     }
     getAndroidBluetoothDevice(candidate.id, candidate.name)
-    discoveredAt.set(candidate.id, Date.now())
+    discoveredAt.set(candidate.id, seenAt)
     for (const waiter of discoveryWaiters.get(candidate.id) ?? []) waiter()
     discoveryWaiters.delete(candidate.id)
 
@@ -134,8 +137,12 @@ function receiveNativeEvent(event: AndroidEvent) {
       const updated =
         index === -1
           ? [...current, candidate]
-          : current.map((item, itemIndex) => (itemIndex === index ? candidate : item))
-      store.set(androidCandidatesAtom, updated.sort((a, b) => b.rssi - a.rssi))
+          : current.map((item, itemIndex) =>
+              itemIndex === index
+                ? { ...item, name: candidate.name, rssi: candidate.rssi, lastSeenAt: seenAt }
+                : item,
+            )
+      store.set(androidCandidatesAtom, updated)
     }
     return
   }
