@@ -465,7 +465,7 @@ export function DeviceList() {
                           className="mt-1 block text-xs"
                           style={{ color: ageTint(Math.max(0, now - candidate.lastSeenAt) / 1000) }}
                         >
-                          Heard {ago(candidate.lastSeenAt, now)}
+                          {ago(candidate.lastSeenAt, now)}
                         </span>
                       </span>
                       <span className="ml-3 flex shrink-0 items-center gap-2">
