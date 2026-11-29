@@ -95,6 +95,11 @@ export const stripBase = (base: string, p: string) =>
 /** Put it back on, for every address this app hands to the browser. */
 export const withBase = (base: string, p: string) => base + p
 
+export const isAboutPath = (pathname = '/', base = BASE) => {
+  const path = stripBase(base, pathname)
+  return path === '/about' || path === '/about/'
+}
+
 export function parsePath(pathname = '/'): {
   id: string | null
   /** `/connected`: a live link with no row behind it. See `CONNECTED`. */
@@ -131,6 +136,25 @@ const locationAtom = atomWithLocation()
 
 /** True once this session has pushed a thermostat entry — i.e. once there is history of ours. */
 let pushed = false
+let aboutPushed = false
+
+export const aboutAtom = atom((get) => isAboutPath(get(locationAtom).pathname))
+
+export const openAboutAtom = atom(null, (_get, set) => {
+  aboutPushed = true
+  set(locationAtom, (location) => ({ ...location, pathname: withBase(BASE, '/about') }))
+})
+
+export const leaveAboutAtom = atom(null, (_get, set) => {
+  if (aboutPushed) {
+    aboutPushed = false
+    window.history.back()
+    return
+  }
+  set(locationAtom, (location) => ({ ...location, pathname: withBase(BASE, '/') }), {
+    replace: true,
+  })
+})
 
 /**
  * WHICH THERMOSTAT IS OPEN, and the app's largest piece of state: null means the front-door list is

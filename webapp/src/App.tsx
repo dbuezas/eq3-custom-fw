@@ -1,5 +1,6 @@
 import { useAtomValue } from 'jotai'
 
+import { About } from '@/components/About'
 import { ConnectBar } from '@/components/ConnectBar'
 import { DeviceList } from '@/components/DeviceList'
 import { NotAnswering } from '@/components/NotAnswering'
@@ -13,13 +14,15 @@ import { Display } from '@/sections/Display'
 import { Install } from '@/sections/Install'
 import { Settings } from '@/sections/Settings'
 import { Status } from '@/sections/Status'
+import { IS_ANDROID_APP } from '@/device/link'
 import { useLinkBridge } from '@/device/useLink'
 import { useRouteLink } from '@/device/useRouteLink'
 import { TEST_MODE } from '@/device/testMode'
-import { openDeviceAtom, sectionAtom, unsavedAtom } from '@/state/atoms'
+import { aboutAtom, openDeviceAtom, sectionAtom, unsavedAtom } from '@/state/atoms'
 
 /**
- * THE SHELL, AND THE ONLY PLACE THE APP'S SHAPE IS DECIDED — a list, then four tabs `[owner]`.
+ * THE SHELL, AND THE ONLY PLACE THE APP'S SHAPE IS DECIDED — the list, an Android-only About screen,
+ * then four tabs `[owner]`.
  *
  * **THE SAVED-THERMOSTAT LIST IS THE FRONT DOOR, and it covers everything until a thermostat is
  * picked** `[owner]`. Not a tab and not a menu behind the device name: the app opens on the list,
@@ -33,8 +36,8 @@ import { openDeviceAtom, sectionAtom, unsavedAtom } from '@/state/atoms'
  * so the rows are names with no readings until a connection hands the page a device — see
  * `device/link.ts`, `REOPEN_HINT`, which is what the list says instead of showing blanks.
  *
- * Everything else is a detail inside one of the four, so a feature's home is settled here rather
- * than argued per feature:
+ * Apart from About, which is only app attribution, everything else is a detail inside one of the
+ * four, so a feature's home is settled here rather than argued per feature:
  *
  * - **Status** — everyday use: what the room is, what it is asked to be, boost, the child lock, the
  *   window, and playing a sound to find which radiator this is. The readings come from the
@@ -70,9 +73,12 @@ export default function App() {
 function Screens() {
   useLinkBridge()
   useRouteLink()
+  const about = useAtomValue(aboutAtom)
   const section = useAtomValue(sectionAtom)
   const open = useAtomValue(openDeviceAtom)
   const unsaved = useAtomValue(unsavedAtom)
+
+  if (IS_ANDROID_APP && about) return <About />
 
   // A LIVE LINK WITH NO ROW BEHIND IT — a thermostat that cannot say which one it is, which is what
   // an interrupted firmware install leaves. It has its own screen because it can do exactly one

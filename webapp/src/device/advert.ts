@@ -49,6 +49,11 @@ import { atom, getDefaultStore } from 'jotai'
 import type { Hint } from '@/components/HintCard'
 import { registry } from '@/state/registry'
 import { BTHOME_SVC } from './protocol'
+import {
+  getAndroidBluetoothDevice,
+  hasAndroidBluetoothBridge,
+  listenToAndroidBluetooth,
+} from './androidBluetooth'
 
 export type AdvertReport = {
   /** Merged values across BOTH object sets — see `sets` for why merging is required. */
@@ -220,7 +225,17 @@ async function onAdvertisement(e: Event) {
   const w = watches.get(ev.device.id)
   if (!w) return
   const p = ev.serviceData?.get(BluetoothUUID.getService(BTHOME_SVC))
-  if (!p) {
+  await processAdvertisement(
+    ev.device.id,
+    ev.rssi ?? null,
+    p ? new Uint8Array(p.buffer) : null,
+  )
+}
+
+async function processAdvertisement(deviceId: string, rssi: number | null, payload: Uint8Array | null) {
+  const w = watches.get(deviceId)
+  if (!w) return
+  if (!payload) {
     // AN ADVERT WITH NO BTHOME DATA IS NEWS, NOT A NON-EVENT: the thermostat IS being heard, so
     // count it, date it, and DROP the readings rather than returning — `sensorData` says why keeping
     // them is worse than showing a placeholder, and why trap 1 arrives here too.
@@ -229,7 +244,7 @@ async function onAdvertisement(e: Event) {
     emit(w, {
       count: w.report.count + 1,
       lastAt: Date.now(),
-      rssi: ev.rssi ?? null,
+      rssi,
       sensorData: false,
       counter: null,
       problem: null,
@@ -237,7 +252,6 @@ async function onAdvertisement(e: Event) {
     })
     return
   }
-  const payload = new Uint8Array(p.buffer)
   w.report = { ...w.report, count: w.report.count + 1, lastAt: Date.now() }
   // OUTSIDE THE `try`, because the catch below needs it: whether the payload was sealed is what
   // tells a wrong key from a corrupted advert, and it is known from the first byte alone.
@@ -250,13 +264,13 @@ async function onAdvertisement(e: Event) {
       // THE KEY COMES FROM THE REGISTRY, keyed on this origin's handle for the device. A row that
       // has never been connected has no handle yet, so this is legitimately null — that is a
       // thermostat waiting for its first grant, not a fault.
-      const row = registry.byDeviceId(ev.device.id)
+      const row = registry.byDeviceId(deviceId)
       // **THE MAC IS PART OF THE NONCE, so a row without one cannot open this** — and a row without
       // one is a thermostat that never reported it, which takes our radio firmware. So this is the
       // same "waiting" state as a missing key rather than a new kind of failure: the broadcast is
       // sealed, this browser cannot read it, and saying so is all there is to do.
       if (!row?.key || !row.mac) {
-        emit(w, { encrypted: true, needsKey: true, rssi: ev.rssi ?? null, sensorData: true })
+        emit(w, { encrypted: true, needsKey: true, rssi, sensorData: true })
         return
       }
       const r = await decryptAdvert(unhex(row.key), macBytes(row.mac), payload)
@@ -276,7 +290,7 @@ async function onAdvertisement(e: Event) {
     const half = dec.list[0]?.name
     if (half) w.setCounts[half] = (w.setCounts[half] ?? 0) + 1
     emit(w, {
-      rssi: ev.rssi ?? null,
+      rssi,
       counter,
       problem: null,
       encrypted: sealed,
@@ -292,7 +306,7 @@ async function onAdvertisement(e: Event) {
       problem: err instanceof Error ? err.message : String(err),
       encrypted: sealed,
       needsKey: true,
-      rssi: ev.rssi ?? null,
+      rssi,
       sensorData: true,
     })
   }
@@ -343,17 +357,9 @@ export const ENABLE_HINT: Hint = {
  * what the caller wants is a live subscription, and one is already on its way.
  */
 export async function watch(d: BluetoothDevice): Promise<string | null> {
+  if (hasAndroidBluetoothBridge()) return null
   if (!d.watchAdvertisements) return ENABLE_HINT.short
-  const w = watches.get(d.id) ?? {
-    device: d,
-    abort: null,
-    sets: {},
-    setCounts: {},
-    valuesAt: {},
-    report: { ...EMPTY_REPORT },
-    refused: null,
-    pending: null,
-  }
+  const w = watches.get(d.id) ?? newWatch(d)
   watches.set(d.id, w)
   publish()
   if (w.pending) return w.pending
@@ -384,6 +390,60 @@ export async function watch(d: BluetoothDevice): Promise<string | null> {
     if (w.pending === run) w.pending = null
   })
   return run
+}
+
+function newWatch(device: BluetoothDevice): Watch {
+  return {
+    device,
+    abort: null,
+    sets: {},
+    setCounts: {},
+    valuesAt: {},
+    report: { ...EMPTY_REPORT },
+    refused: null,
+    pending: null,
+  }
+}
+
+if (hasAndroidBluetoothBridge()) {
+  listenToAndroidBluetooth(({ event, data }) => {
+    if (event !== 'deviceFound' || typeof data !== 'object' || data === null) return
+    const found = data as Record<string, unknown>
+    const id = found.id
+    const rssi = found.rssi
+    if (typeof id !== 'string' || typeof rssi !== 'number') return
+    if (!registry.byDeviceId(id) && !watches.has(id)) return
+
+    const name = typeof found.name === 'string' ? found.name : null
+    let watch = watches.get(id)
+    if (!watch) {
+      watch = newWatch(getAndroidBluetoothDevice(id, name))
+      watches.set(id, watch)
+    }
+
+    const serviceData =
+      typeof found.serviceData === 'object' && found.serviceData !== null
+        ? (found.serviceData as Record<string, unknown>)
+        : {}
+    const bluetoothUuid = `0000${BTHOME_SVC.toString(16).padStart(4, '0')}-0000-1000-8000-00805f9b34fb`
+    const payload = Object.entries(serviceData).find(
+      ([uuid]) => canonicalServiceUuid(uuid) === canonicalServiceUuid(bluetoothUuid),
+    )?.[1]
+    const bytes =
+      Array.isArray(payload) && payload.every(isByteValue) ? Uint8Array.from(payload) : null
+    void processAdvertisement(id, rssi, bytes)
+  })
+}
+
+function isByteValue(value: unknown): value is number {
+  return Number.isInteger(value) && Number(value) >= 0 && Number(value) <= 255
+}
+
+function canonicalServiceUuid(uuid: string) {
+  const normalized = uuid.toLowerCase()
+  return /^[\da-f]{4}$/.test(normalized)
+    ? `0000${normalized}-0000-1000-8000-00805f9b34fb`
+    : normalized
 }
 
 /**
@@ -517,6 +577,8 @@ export function shouldRearm(heardAt: number | null, lastTry: number, now: number
 }
 
 function installSilenceWatchdog() {
+  if (hasAndroidBluetoothBridge()) return () => {}
+
   const lastTry = new Map<string, number>()
   const tick = () => {
     if (document.hidden) return // delivery is torn down anyway; re-arming into a hidden tab is waste
