@@ -89,6 +89,15 @@ class MainActivity : Activity() {
         }
     }
 
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override fun onBackPressed() {
+        if (::webView.isInitialized && webView.canGoBack()) {
+            webView.goBack()
+        } else {
+            super.onBackPressed()
+        }
+    }
+
     override fun onStop() {
         if (::bluetooth.isInitialized) {
             bluetooth.stopScan { result ->
