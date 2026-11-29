@@ -9,6 +9,7 @@ class StubBluetoothTransport : BluetoothTransport {
         request: ScanRequest,
         onDevice: (DiscoveredDevice) -> Unit,
         onStarted: BluetoothCallback<Unit>,
+        onScanError: (String) -> Unit,
     ) = notImplemented(onStarted)
 
     override fun stopScan(callback: BluetoothCallback<Unit>) = notImplemented(callback)
@@ -22,10 +23,22 @@ class StubBluetoothTransport : BluetoothTransport {
     override fun disconnect(deviceId: String, callback: BluetoothCallback<Unit>) =
         notImplemented(callback)
 
+    override fun hasService(
+        deviceId: String,
+        serviceUuid: String,
+        callback: BluetoothCallback<Boolean>,
+    ) = notImplemented(callback)
+
     override fun read(
         deviceId: String,
         characteristic: GattCharacteristic,
         callback: BluetoothCallback<ByteArray>,
+    ) = notImplemented(callback)
+
+    override fun getCharacteristicCapabilities(
+        deviceId: String,
+        characteristic: GattCharacteristic,
+        callback: BluetoothCallback<GattCharacteristicCapabilities>,
     ) = notImplemented(callback)
 
     override fun write(

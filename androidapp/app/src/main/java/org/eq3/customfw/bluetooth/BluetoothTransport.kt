@@ -22,6 +22,14 @@ data class GattCharacteristic(
     val characteristicUuid: String,
 )
 
+data class GattCharacteristicCapabilities(
+    val read: Boolean,
+    val write: Boolean,
+    val writeWithoutResponse: Boolean,
+    val notify: Boolean,
+    val indicate: Boolean,
+)
+
 enum class WriteMode {
     WITH_RESPONSE,
     WITHOUT_RESPONSE,
@@ -40,6 +48,7 @@ interface BluetoothTransport {
         request: ScanRequest,
         onDevice: (DiscoveredDevice) -> Unit,
         onStarted: BluetoothCallback<Unit>,
+        onScanError: (String) -> Unit,
     )
 
     fun stopScan(callback: BluetoothCallback<Unit>)
@@ -52,10 +61,22 @@ interface BluetoothTransport {
 
     fun disconnect(deviceId: String, callback: BluetoothCallback<Unit>)
 
+    fun hasService(
+        deviceId: String,
+        serviceUuid: String,
+        callback: BluetoothCallback<Boolean>,
+    )
+
     fun read(
         deviceId: String,
         characteristic: GattCharacteristic,
         callback: BluetoothCallback<ByteArray>,
+    )
+
+    fun getCharacteristicCapabilities(
+        deviceId: String,
+        characteristic: GattCharacteristic,
+        callback: BluetoothCallback<GattCharacteristicCapabilities>,
     )
 
     fun write(

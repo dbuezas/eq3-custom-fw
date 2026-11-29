@@ -22,6 +22,13 @@ import { InstallHint } from '@/components/InstallHint'
 import { ENABLE_HINT, SUPPORTED, resetDevice } from '@/device/advert'
 import { KEY_CHARS, cleanKey, spellsClear } from '@/device/access'
 import {
+  androidCandidatesAtom,
+  androidScanErrorAtom,
+  androidSelectionActiveAtom,
+  cancelAndroidDeviceSelection,
+  selectAndroidDevice,
+} from '@/device/androidBluetooth'
+import {
   REOPEN_HINT,
   IS_ANDROID_APP,
   connect,
@@ -75,6 +82,9 @@ export function DeviceList() {
   const presets = useAtomValue(registryPresetsAtom)
   const granted = useAtomValue(grantedAtom)
   const grantedSettled = useAtomValue(grantedSettledAtom)
+  const androidCandidates = useAtomValue(androidCandidatesAtom)
+  const androidScanError = useAtomValue(androidScanErrorAtom)
+  const choosingAndroidDevice = useAtomValue(androidSelectionActiveAtom)
   const openId = useSetAtom(openIdAtom)
   // The chooser flow is shared with the bar inside a thermostat and with the could-not-open dialog
   // — see `device/useChooseFor.ts` for why all three are the same thing.
@@ -135,6 +145,7 @@ export function DeviceList() {
    * however long anyone waits. `grantedSettledAtom` is where that is defined.
    */
   const open = (d: Thermostat) => {
+    if (IS_ANDROID_APP && !d.deviceId) return connectAndroidRow(d, true)
     // TWO REASONS THE CHOOSER IS THE ONLY ROUTE, and both are knowable NOW rather than after a
     // doomed retry window: this row has no handle, or this browser is handing back nothing.
     //
@@ -142,7 +153,7 @@ export function DeviceList() {
     // METHOD is not enough: measured on a phone with only the experimental-features flag on,
     // `getDevices` is a function and returns an empty list after every relaunch, so the tap
     // navigated into a long wait that could not succeed `[manually verified]`.
-    if (!d.deviceId || (grantedSettled && granted === 0)) return setGranting(d)
+    if (!IS_ANDROID_APP && (!d.deviceId || (grantedSettled && granted === 0))) return setGranting(d)
     openId(d.id)
   }
 
@@ -165,9 +176,12 @@ export function DeviceList() {
    */
   const link = (d: Thermostat) => {
     if (store.get(linkFor(d.id)) !== 'disconnected') return disconnect(d.deviceId ?? d.id)
+    if (IS_ANDROID_APP && !d.deviceId) return connectAndroidRow(d, false)
     // A BROWSER HANDLE IS WHAT TEST MODE DOES NOT NEED, and the usual machine for it has never been
     // granted one — the same exemption the arrival makes, or `?test=1` could not reach this button.
-    if (!TEST_MODE && (!d.deviceId || (grantedSettled && granted === 0))) return setGranting(d)
+    if (!IS_ANDROID_APP && !TEST_MODE && (!d.deviceId || (grantedSettled && granted === 0))) {
+      return setGranting(d)
+    }
     void connectTo(d.deviceId ?? d.id)
   }
 
@@ -233,6 +247,33 @@ export function DeviceList() {
     setAddFailed(why)
   }
 
+  const connectAndroidRow = (thermostat: Thermostat, navigate: boolean) => {
+    if (adding) return
+    setAdding(true)
+    setAddFailed(null)
+    void connect()
+      .then(async (deviceId) => {
+        if (!deviceId) throw new Error('No thermostat was selected.')
+        const row = await settledRow(deviceId)
+        if (!row) {
+          throw new Error('The thermostat connected but did not identify itself, so the saved row was not updated.')
+        }
+        if (row.id !== thermostat.id) {
+          disconnect(deviceId)
+          throw new Error(
+            `The selected device identified as "${row.name}", not "${thermostat.name}". It was disconnected.`,
+          )
+        }
+        if (navigate) openId(row.id)
+      })
+      .catch((error: unknown) => {
+        const why = String(error instanceof Error ? error.message : error)
+        if (/cancel/i.test(why)) return log(why)
+        fail(why)
+      })
+      .finally(() => setAdding(false))
+  }
+
   const exportFile = () => {
     // THE FILE CARRIES THE KEYS AND THE PINs, deliberately [owner] — a backup without them restores
     // a registry that can decrypt nothing. The threat model is the neighbour, not an attacker.
@@ -262,7 +303,7 @@ export function DeviceList() {
         <h1 className="text-xl font-semibold">Thermostats</h1>
         {/* THIS BUTTON IS THE DEVICE-DISCOVERY ENTRY POINT `[owner]`: browsers need this gesture to
             open their chooser, and Android sends it to the native scan bridge. */}
-        <Button onClick={() => void add()}>
+        <Button disabled={adding} onClick={() => void add()}>
           <Plus /> Add
         </Button>
       </header>
@@ -276,6 +317,12 @@ export function DeviceList() {
           the foot of the page is where a message goes to be missed — the app answers at the top,
           where the thing that provoked it is. */}
       <LogStrip />
+      {IS_ANDROID_APP && androidScanError && (
+        <Alert variant="destructive">
+          <TriangleAlert className="size-4" />
+          <AlertDescription>{androidScanError}</AlertDescription>
+        </Alert>
+      )}
 
       {!IS_ANDROID_APP && !SUPPORTED && <HintCard hint={ENABLE_HINT} />}
 
@@ -288,7 +335,7 @@ export function DeviceList() {
 
           NO BUTTON OF ITS OWN — it names `Add`, which is in the header above it. The hint's own
           comment in `link.ts` says why. */}
-      {devices.length > 0 && granted === 0 && <HintCard hint={REOPEN_HINT} />}
+      {!IS_ANDROID_APP && devices.length > 0 && granted === 0 && <HintCard hint={REOPEN_HINT} />}
 
       {devices.length === 0 && !adding && !addFailed ? (
         // NO BUTTON HERE `[owner]`. "Add" is in the header, two centimetres above, and a second
@@ -351,14 +398,53 @@ export function DeviceList() {
           Per-origin isolation is accepted rather than worked around `[owner]`.) */}
       {IS_ANDROID_APP ? (
         <div className="rounded-xl border px-4 py-3 text-xs">
-          <div className="font-medium">Android Bluetooth bridge: available</div>
+          <div className="font-medium">Nearby thermostat announcements</div>
           <p className="mt-2 text-muted-foreground">
-            The native transport is stubbed. Scanning, connecting, and receiving broadcasts are not
-            implemented yet.
+            Thermostat broadcasts update saved-device readings without a GATT connection while the
+            app is open.
           </p>
         </div>
       ) : (
         <AdvertDiagnostics />
+      )}
+
+      {IS_ANDROID_APP && choosingAndroidDevice && (
+        <Sheet
+          title="Choose a thermostat"
+          description="Select a nearby thermostat to connect."
+          onClose={() => cancelAndroidDeviceSelection()}
+        >
+          <div className="space-y-3">
+            {androidCandidates.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                Searching nearby thermostats. Make sure Bluetooth is on and the thermostat is in
+                range.
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {androidCandidates.map((candidate) => (
+                  <li key={candidate.id}>
+                    <Button
+                      className="h-auto w-full justify-between py-3 text-left"
+                      variant="outline"
+                      onClick={() => selectAndroidDevice(candidate.id)}
+                    >
+                      <span className="min-w-0 truncate">
+                        {candidate.name || 'Thermostat'} · {candidate.id.slice(-4).toUpperCase()}
+                      </span>
+                      <span className="ml-3 shrink-0 text-muted-foreground">
+                        {candidate.rssi} dBm
+                      </span>
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <Button className="w-full" variant="ghost" onClick={() => cancelAndroidDeviceSelection()}>
+              Cancel
+            </Button>
+          </div>
+        </Sheet>
       )}
 
       {/* BELOW THE THERMOSTATS, not above them `[owner]`. Installing is worth offering, but it is

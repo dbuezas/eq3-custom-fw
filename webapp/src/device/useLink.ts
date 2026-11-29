@@ -10,12 +10,23 @@ import { useEffect, useRef } from 'react'
 
 import { getDefaultStore } from 'jotai'
 
+import { ADV_NAME_PREFIX, ADV_NAME_STOCK } from '@/device/advname'
 import { installReArm } from '@/device/advert'
+import { hasAndroidBluetoothBridge, startAndroidScan } from '@/device/androidBluetooth'
+import { BTHOME_SVC } from '@/device/protocol'
 import { grantedSettledAtom, refreshGranted } from '@/device/link'
+import { log } from '@/state/log'
 
 /** How many times the boot ask is repeated before an empty answer is believed, and how far apart. */
 const RETRIES = 3
 const RETRY_MS = 1500
+
+const ANDROID_ADVERTISEMENT_SCAN = {
+  nameFilters: [...ADV_NAME_STOCK.map((exactName) => ({ exactName })), { namePrefix: ADV_NAME_PREFIX }],
+  serviceDataUuids: [
+    `0000${BTHOME_SVC.toString(16).padStart(4, '0')}-0000-1000-8000-00805f9b34fb`,
+  ],
+}
 
 export function useLinkBridge() {
   // A ref, not state: this guards a side effect and must never cause a render of its own. It also
@@ -29,7 +40,17 @@ export function useLinkBridge() {
    * was off at load both show up on the way back. One listener rather than two: `installReArm` says
    * what a second one races with.
    */
-  useEffect(() => installReArm(() => void refreshGranted()), [])
+  useEffect(
+    () =>
+      installReArm(() => {
+        if (hasAndroidBluetoothBridge()) {
+          void startAndroidScan(ANDROID_ADVERTISEMENT_SCAN).catch(scanError)
+        } else {
+          void refreshGranted()
+        }
+      }),
+    [],
+  )
 
   /**
    * WATCH EVERY GRANTED DEVICE AT BOOT, because the app opens on the list and every row on it is
@@ -45,6 +66,11 @@ export function useLinkBridge() {
   useEffect(() => {
     if (started.current) return
     started.current = true
+    if (hasAndroidBluetoothBridge()) {
+      void startAndroidScan(ANDROID_ADVERTISEMENT_SCAN).catch(scanError)
+      getDefaultStore().set(grantedSettledAtom, true)
+      return
+    }
     let tries = 0
     const ask = () => {
       void refreshGranted().then((n) => {
@@ -56,4 +82,8 @@ export function useLinkBridge() {
     }
     ask()
   }, [])
+}
+
+function scanError(error: unknown) {
+  log(`Android Bluetooth scan could not start: ${error instanceof Error ? error.message : String(error)}`)
 }

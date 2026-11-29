@@ -29,16 +29,27 @@ result into the Android app's assets. Install the web dependencies again only if
 or the web app's dependencies have changed. The project requires JDK 17 and Android SDK Platform
 34. It targets Android 14 (API 34) and supports Android 6.0 (API 23) and later.
 
-No Bluetooth permissions are declared yet; add them when implementing the native Bluetooth layer.
+## BLE permissions and scanning
+
+The app requests the permissions when it first starts scanning. Android 12 and later use the
+Nearby devices permissions for BLE scanning and connections. Android 6 through 11 require runtime
+Location permission for BLE scans, and Android also requires Location services to be enabled on
+those versions; the app does not use scan results to determine location.
+
+While the activity is visible, Android continuously scans for eQ-3 advertisements. The native
+transport forwards BTHome service data to the React app, which decodes and displays readings
+without opening a GATT connection. Scanning pauses while the app is in the background and resumes
+when it returns to the foreground. The **Add** action shows nearby matching devices; choosing one
+opens a GATT connection. Saved rows can reconnect using an opaque, stable handle; the Bluetooth
+address itself is not sent to JavaScript.
 
 ## Bluetooth boundary
 
 The React UI calls Android through a typed request/event bridge hosted by the app's local WebView.
-`BluetoothJavascriptBridge` delegates to `BluetoothTransport`; the React code continues to own the
-thermostat protocol, parsing, encryption, and command queue. The native transport boundary covers
-Bluetooth scans, GATT connection lifecycle, reads, writes, and notifications. Device IDs exposed to
-the UI are opaque handles, not Bluetooth addresses.
+`BluetoothJavascriptBridge` delegates to `AndroidBluetoothTransport`; the React code continues to
+own the thermostat protocol, parsing, encryption, and command queue. The native transport handles
+BLE scanning, GATT connection and service discovery, reads, writes, and notifications.
 
 The WebView loads only bundled app content through `WebViewAssetLoader`; external navigation is
 blocked because the JavaScript bridge must not be exposed to remote pages. `StubBluetoothTransport`
-currently returns an explicit not-implemented error for every Bluetooth operation.
+remains available for development, but the activity uses the Android transport.

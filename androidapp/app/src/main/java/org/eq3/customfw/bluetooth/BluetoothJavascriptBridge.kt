@@ -34,6 +34,11 @@ class BluetoothJavascriptBridge(
                 "disconnect" -> transport.disconnect(requiredString(params, "deviceId")) {
                     complete(id, it)
                 }
+                "hasService" -> transport.hasService(
+                    deviceId = requiredString(params, "deviceId"),
+                    serviceUuid = requiredString(params, "serviceUuid"),
+                ) { complete(id, it) { hasService -> hasService } }
+                "getCharacteristicCapabilities" -> getCharacteristicCapabilities(id, params)
                 "read" -> read(id, params)
                 "write" -> write(id, params)
                 "setNotifications" -> setNotifications(id, params)
@@ -63,6 +68,9 @@ class BluetoothJavascriptBridge(
             request = ScanRequest(filters, serviceDataUuids),
             onDevice = { device -> emit("deviceFound", device.toJson()) },
             onStarted = { complete(id, it) },
+            onScanError = { message ->
+                emit("scanError", JSONObject().put("message", message))
+            },
         )
     }
 
@@ -86,6 +94,22 @@ class BluetoothJavascriptBridge(
             characteristic = requiredCharacteristic(params),
         ) { result ->
             complete(id, result) { bytes -> bytes.toJsonArray() }
+        }
+    }
+
+    private fun getCharacteristicCapabilities(id: String, params: JSONObject) {
+        transport.getCharacteristicCapabilities(
+            deviceId = requiredString(params, "deviceId"),
+            characteristic = requiredCharacteristic(params),
+        ) { result ->
+            complete(id, result) { capabilities ->
+                JSONObject()
+                    .put("read", capabilities.read)
+                    .put("write", capabilities.write)
+                    .put("writeWithoutResponse", capabilities.writeWithoutResponse)
+                    .put("notify", capabilities.notify)
+                    .put("indicate", capabilities.indicate)
+            }
         }
     }
 

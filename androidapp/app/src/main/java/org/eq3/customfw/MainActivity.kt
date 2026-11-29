@@ -1,7 +1,10 @@
 package org.eq3.customfw
 
 import android.app.Activity
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.webkit.ConsoleMessage
@@ -10,15 +13,19 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewClientCompat
+import org.eq3.customfw.bluetooth.AndroidBluetoothTransport
+import org.eq3.customfw.bluetooth.BluetoothCallback
 import org.eq3.customfw.bluetooth.BluetoothJavascriptBridge
-import org.eq3.customfw.bluetooth.StubBluetoothTransport
 
 class MainActivity : Activity() {
-    private val bluetooth = StubBluetoothTransport()
+    private lateinit var bluetooth: AndroidBluetoothTransport
     private lateinit var webView: WebView
+    private val permissionCallbacks = mutableListOf<BluetoothCallback<Unit>>()
+    private var permissionRequestActive = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        bluetooth = AndroidBluetoothTransport(applicationContext, ::requestBluetoothPermissions)
 
         val assetLoader = WebViewAssetLoader.Builder()
             .setDomain(APP_ASSET_HOST)
@@ -62,6 +69,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        if (::bluetooth.isInitialized) bluetooth.close()
         if (::webView.isInitialized) {
             webView.removeJavascriptInterface(JS_BRIDGE_NAME)
             webView.stopLoading()
@@ -70,10 +78,83 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (::webView.isInitialized) {
+            webView.post {
+                if (!isFinishing && !isDestroyed) {
+                    webView.evaluateJavascript("window.dispatchEvent(new Event('focus'));", null)
+                }
+            }
+        }
+    }
+
+    override fun onStop() {
+        if (::bluetooth.isInitialized) {
+            bluetooth.stopScan { result ->
+                result.exceptionOrNull()?.let { Log.w(WEBVIEW_TAG, "Could not stop Bluetooth scan.", it) }
+            }
+        }
+        super.onStop()
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != BLUETOOTH_PERMISSION_REQUEST) return
+
+        permissionRequestActive = false
+        val result = if (requiredBluetoothPermissions().all(::hasPermission)) {
+            Result.success(Unit)
+        } else {
+            Result.failure(SecurityException(
+                "Nearby-device permission is required to scan and connect. Allow it in Android app settings.",
+            ))
+        }
+        val callbacks = permissionCallbacks.toList()
+        permissionCallbacks.clear()
+        callbacks.forEach { it(result) }
+    }
+
+    private fun requestBluetoothPermissions(callback: BluetoothCallback<Unit>) {
+        runOnUiThread {
+            if (isFinishing || isDestroyed) {
+                callback(Result.failure(IllegalStateException("The Android activity is no longer available.")))
+                return@runOnUiThread
+            }
+            val missing = requiredBluetoothPermissions().filterNot(::hasPermission)
+            if (missing.isEmpty()) {
+                callback(Result.success(Unit))
+                return@runOnUiThread
+            }
+            permissionCallbacks += callback
+            if (!permissionRequestActive) {
+                permissionRequestActive = true
+                @Suppress("DEPRECATION")
+                requestPermissions(missing.toTypedArray(), BLUETOOTH_PERMISSION_REQUEST)
+            }
+        }
+    }
+
+    private fun requiredBluetoothPermissions(): List<String> =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            listOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+        } else {
+            listOf(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+
+    private fun hasPermission(permission: String) =
+        checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
     private fun isAppAssetUrl(uri: Uri) =
         uri.scheme == "https" && uri.host == APP_ASSET_HOST
 
     private companion object {
+        const val BLUETOOTH_PERMISSION_REQUEST = 42
         const val APP_ASSET_HOST = "appassets.androidplatform.net"
         const val APP_ENTRY_URL = "https://$APP_ASSET_HOST/index.html"
         const val JS_BRIDGE_NAME = "ThermostatBluetooth"

@@ -104,7 +104,11 @@ import {
   type Match,
   type Reply,
 } from './protocol'
-import { hasAndroidBluetoothBridge, startAndroidScan } from './androidBluetooth'
+import {
+  chooseAndroidDevice,
+  hasAndroidBluetoothBridge,
+  waitForAndroidDevice,
+} from './androidBluetooth'
 
 /** How long one attempt waits for its reply before trying again. */
 const REPLY_TIMEOUT_MS = 1500
@@ -986,7 +990,7 @@ export async function connect(): Promise<string | null> {
     return id
   }
   if (hasAndroidBluetoothBridge()) {
-    await startAndroidScan({
+    const candidate = await chooseAndroidDevice({
       nameFilters: [
         ...ADV_NAME_STOCK.map((exactName) => ({ exactName })),
         { namePrefix: ADV_NAME_PREFIX },
@@ -997,7 +1001,9 @@ export async function connect(): Promise<string | null> {
         OTA_SVC,
       ],
     })
-    return null
+    const connected = await connectTo(candidate.id)
+    if (!connected) throw new Error('The selected thermostat could not be connected.')
+    return candidate.id
   }
   if (!navigator.bluetooth) {
     throw new Error(
@@ -1236,7 +1242,7 @@ export function connectTo(deviceId: string): Promise<boolean> {
   const already = opening.get(deviceId)
   if (already) return already.p
   const stop = { asked: false }
-  const p = openLink(deviceId, stop).finally(() => {
+  const p = (IS_ANDROID_APP ? openAndroidLink(deviceId, stop) : openLink(deviceId, stop)).finally(() => {
     if (opening.get(deviceId)?.p === p) opening.delete(deviceId)
   })
   opening.set(deviceId, { p, stop })
@@ -1387,6 +1393,37 @@ async function openLink(id: string, stop: { asked: boolean }): Promise<boolean> 
   }
   setState({ id, device: null }, 'disconnected')
   return false
+}
+
+async function openAndroidLink(id: string, stop: { asked: boolean }): Promise<boolean> {
+  const until = Date.now() + OPEN_MS
+  const name = () => registry.byDeviceId(id)?.name ?? 'that thermostat'
+  setState({ id, device: null }, 'waiting')
+
+  let device: BluetoothDevice | null = null
+  while (!stop.asked && Date.now() < until) {
+    device = await waitForAndroidDevice(id, Math.min(1500, until - Date.now()))
+    if (device) break
+  }
+  if (!device) {
+    setState({ id, device: null }, 'disconnected')
+    if (!stop.asked) log(`${name()}: no Bluetooth announcement was received — move closer and try again`)
+    return false
+  }
+  if (stop.asked) {
+    setState({ id, device }, 'disconnected')
+    return false
+  }
+
+  setState({ id, device }, 'connecting')
+  try {
+    await open(device)
+    return true
+  } catch (error) {
+    setState({ id, device }, 'disconnected')
+    log(`${name()}: could not open it — ${why(error)}`)
+    return false
+  }
 }
 
 async function open(d: BluetoothDevice) {
