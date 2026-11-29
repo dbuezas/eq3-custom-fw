@@ -53,6 +53,9 @@ The React UI calls Android through a typed request/event bridge hosted by the ap
 own the thermostat protocol, parsing, encryption, and command queue. The native transport handles
 BLE scanning, GATT connection and service discovery, reads, writes, and notifications.
 
+Firmware updates are intentionally disabled in the Android app until the update process has been
+verified on Android hardware. They remain available in the web app.
+
 The WebView loads only bundled app content through `WebViewAssetLoader`; external navigation is
 blocked because the JavaScript bridge must not be exposed to remote pages. `StubBluetoothTransport`
 remains available for development, but the activity uses the Android transport.

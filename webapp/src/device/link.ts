@@ -2271,6 +2271,9 @@ export async function provokePairing(): Promise<boolean> {
  * say so and offer to try again rather than starting a transfer that cannot finish.
  */
 export async function prepareForFlash(): Promise<{ paired: boolean; radioReady: boolean }> {
+  const unavailable = firmwareUpdateUnavailable()
+  if (unavailable) throw unavailable
+
   // Captured here rather than read again inside the queued closure: by the time that runs the link
   // may have been torn down by a disconnect, and this is the server the caller asked about.
   const l = active()
@@ -2685,6 +2688,9 @@ async function otaControl(
  * from the thermostat's side only; the radio the connection actually terminates on is untouched.
  */
 export function flashThermostat(payload: Uint8Array, onProgress: FlashProgress): Promise<void> {
+  const unavailable = firmwareUpdateUnavailable()
+  if (unavailable) return Promise.reject(unavailable)
+
   const l = active()
   if (!l) return Promise.reject(new Error('not connected'))
   // THE LOCK IS TAKEN ONCE, FOR THE WHOLE TRANSFER — the `W14` header and `Io` say why.
@@ -2801,6 +2807,9 @@ export function flashThermostat(payload: Uint8Array, onProgress: FlashProgress):
  * sentence for it. What settles it is reading the version back afterwards, on a new connection.
  */
 export function flashRadio(image: Uint8Array, onProgress: FlashProgress): Promise<void> {
+  const unavailable = firmwareUpdateUnavailable()
+  if (unavailable) return Promise.reject(unavailable)
+
   const l = active()
   if (!l) return Promise.reject(new Error('not connected'))
   return withLink(l, async (io) => {
@@ -2848,6 +2857,12 @@ export function flashRadio(image: Uint8Array, onProgress: FlashProgress): Promis
       }
     }
   })
+}
+
+function firmwareUpdateUnavailable(): Error | null {
+  return IS_ANDROID_APP
+    ? new Error('Firmware updates are disabled in the Android app until tested on Android hardware.')
+    : null
 }
 
 /** The radio's OTA status byte, into the same inbox the thermostat driver reads. */

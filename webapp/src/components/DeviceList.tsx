@@ -216,12 +216,16 @@ export function DeviceList() {
         // filed from what the thermostat says about itself on connect (`link.ts`, `identify`): its
         // serial, which stock answers too, or its MAC. **A device that gives NEITHER is not a fault
         // and is not rare** — an STM8 sitting in its updater after an interrupted install answers
-        // nothing at all, and is exactly the device somebody needs to reach, because the installer
-        // can still rescue it. There is nothing to file it under, so it gets no row.
+        // nothing at all, and is exactly the device somebody needs to reach. The web app can rescue
+        // it with the installer; Android temporarily disables firmware updates. There is nothing to
+        // file it under, so it gets no row.
         fail(
           'It connected, but never said which thermostat it is, so there is nothing to save. That ' +
-            'is what a thermostat does when its firmware install was interrupted — it can still be ' +
-            'reinstalled, and it is also what ours does when its replies are not getting through.',
+            'can happen after an interrupted firmware install. ' +
+            (IS_ANDROID_APP
+              ? 'Firmware updates are disabled in this Android build until tested on hardware. '
+              : 'The firmware can still be reinstalled from here. ') +
+            'It can also happen when the thermostat’s replies are not getting through.',
         )
       })
       .catch((e: unknown) => {
@@ -580,8 +584,9 @@ function PendingRow({
               </Button>
               {/* **ONLY WHEN THE LINK IS ACTUALLY UP** — which is the failure worth a door rather
                   than a retry: it connected and said nothing, so retrying gets the same silence.
-                  That is what an interrupted firmware install leaves, and the installer is what
-                  rescues it. Absent otherwise, because there would be nothing on the other side. */}
+                  That is what an interrupted firmware install leaves; the installer can rescue it
+                  in the web app, while Android currently disables updates. Absent otherwise,
+                  because there would be nothing on the other side. */}
               {onOpenAnyway && (
                 <Button size="sm" variant="outline" onClick={onOpenAnyway}>
                   Open it anyway

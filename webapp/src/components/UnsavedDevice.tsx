@@ -5,6 +5,7 @@ import { ConnectBar } from '@/components/ConnectBar'
 import { FirmwareInstall } from '@/components/FirmwareInstall'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { IS_ANDROID_APP } from '@/device/link'
 import { connectedAtom } from '@/state/atoms'
 import { leaveAtom } from '@/state/route'
 
@@ -17,8 +18,8 @@ import { leaveAtom } from '@/state/route'
  * Every other screen is reached by a saved row, and a row exists because the thermostat said who it
  * is — its serial (stock answers that) or its MAC (ours does). **A device whose STM8 is sitting in
  * its updater after an interrupted install says neither** `[owner]`, so no row can be made for it.
- * **It can still be reflashed** — the radio is running and the firmware installer is what rescues
- * it — so the one thing this screen has to do is reach that installer.
+ * The web app can reflash it — the radio is running and its installer is what rescues it. Android
+ * currently disables firmware updates until that path has been tested on hardware.
  *
  * ================================================================================================
  * THE INSTALLER IS THE WHOLE SCREEN, AND THE OTHER TABS ARE ABSENT RATHER THAN EMPTY
@@ -75,9 +76,9 @@ export function UnsavedDevice() {
         <Alert variant="warn">
           <AlertDescription>
             <strong>This thermostat has not said which one it is.</strong> So it cannot be saved to
-            your list. That is what an interrupted firmware install leaves behind, and it can still
-            be reinstalled from here. Once it runs a working firmware it answers again, and you can
-            add it from the list as usual.
+            your list. That is what an interrupted firmware install leaves behind.
+            {!IS_ANDROID_APP &&
+              ' It can still be reinstalled from here. Once it runs a working firmware it answers again, and you can add it from the list as usual.'}
           </AlertDescription>
         </Alert>
 
