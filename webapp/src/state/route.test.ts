@@ -8,7 +8,7 @@
  */
 import { expect, test } from 'bun:test'
 
-import { parsePath, pathFor, stripBase, withBase } from './route'
+import { isAboutPath, parsePath, pathFor, stripBase, withBase } from './route'
 
 const MAC = '00:1a:22:aa:bb:cc'
 const SERIAL = 'OEQ0000001'
@@ -47,6 +47,13 @@ test('a path that does not carry the prefix is left alone', () => {
 test('a project page puts its prefix back on every address it hands the browser', () => {
   expect(withBase(BASE, `/thermostat/${MAC}/status`)).toBe(`${BASE}/thermostat/${MAC}/status`)
   expect(withBase(BASE, '/')).toBe(`${BASE}/`)
+})
+
+test('the About screen address is recognized at root and under a deployment prefix', () => {
+  expect(isAboutPath('/about', '')).toBe(true)
+  expect(isAboutPath('/about/', '')).toBe(true)
+  expect(isAboutPath(`${BASE}/about`, BASE)).toBe(true)
+  expect(isAboutPath('/thermostat/00:1a:22:aa:bb:cc/status', BASE)).toBe(false)
 })
 
 test('the two are inverses, which is what keeps a deep link working', () => {

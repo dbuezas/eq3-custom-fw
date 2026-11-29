@@ -48,6 +48,7 @@ import {
   grantedAtom,
   grantedSettledAtom,
   linkFor,
+  openAboutAtom,
   openIdAtom,
   openUnsavedAtom,
   registryAtom,
@@ -87,6 +88,7 @@ export function DeviceList() {
   const androidScanError = useAtomValue(androidScanErrorAtom)
   const choosingAndroidDevice = useAtomValue(androidSelectionActiveAtom)
   const openId = useSetAtom(openIdAtom)
+  const openAbout = useSetAtom(openAboutAtom)
   // The chooser flow is shared with the bar inside a thermostat and with the could-not-open dialog
   // — see `device/useChooseFor.ts` for why all three are the same thing.
   const chooseFor = useChooseFor()
@@ -529,6 +531,15 @@ export function DeviceList() {
         >
           <Download /> Export
         </Button>
+        {IS_ANDROID_APP && (
+          <Button
+            variant="outline"
+            className="flex-1 text-muted-foreground"
+            onClick={() => openAbout()}
+          >
+            <Info /> About
+          </Button>
+        )}
         {/* Browser import uses a hidden real `<input type="file">`; Android opens its system
             document picker through the native bridge instead. */}
         <input
