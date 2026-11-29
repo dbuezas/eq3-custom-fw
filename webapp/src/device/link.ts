@@ -104,6 +104,7 @@ import {
   type Match,
   type Reply,
 } from './protocol'
+import { hasAndroidBluetoothBridge, startAndroidScan } from './androidBluetooth'
 
 /** How long one attempt waits for its reply before trying again. */
 const REPLY_TIMEOUT_MS = 1500
@@ -962,7 +963,7 @@ export function send(bytes: number[], on: Link | null = active()): Promise<void>
 }
 
 /**
- * Ask the browser for a device and connect.
+ * Ask the platform for a device and connect.
  *
  * IT MUST BE CALLED FROM A REAL USER GESTURE, and no amount of arranging around it will help:
  * `requestDevice()` opens Chrome's own chooser and the browser refuses it otherwise. The
@@ -983,6 +984,20 @@ export async function connect(): Promise<string | null> {
     const id = jotai.get(activeIdAtom)
     if (id) openTestDevice(id)
     return id
+  }
+  if (hasAndroidBluetoothBridge()) {
+    await startAndroidScan({
+      nameFilters: [
+        ...ADV_NAME_STOCK.map((exactName) => ({ exactName })),
+        { namePrefix: ADV_NAME_PREFIX },
+      ],
+      serviceDataUuids: [
+        SVC,
+        `0000${BTHOME_SVC.toString(16).padStart(4, '0')}-0000-1000-8000-00805f9b34fb`,
+        OTA_SVC,
+      ],
+    })
+    return null
   }
   if (!navigator.bluetooth) {
     throw new Error(
@@ -1075,13 +1090,14 @@ export async function grantedDevices(): Promise<BluetoothDevice[]> {
 export const HAS_GET_DEVICES = !!navigator.bluetooth?.getDevices
 
 /**
- * Whether this page has Web Bluetooth AT ALL — the first thing to check when a button does nothing.
+ * Whether the app has a Bluetooth transport — Web Bluetooth in a browser, or the native bridge on
+ * Android.
  *
- * It is absent, with no error of any kind, on any page that is not a secure context: plain http on
- * a LAN address, or a browser that does not implement it. Everything else in this file is a
- * question you can only ask once this is true.
+ * Web Bluetooth is absent, with no error of its own, on a non-secure page or an unsupported
+ * browser. Android supplies the bridge separately.
  */
-export const HAS_BLUETOOTH = !!navigator.bluetooth
+export const IS_ANDROID_APP = hasAndroidBluetoothBridge()
+export const HAS_BLUETOOTH = !!navigator.bluetooth || IS_ANDROID_APP
 
 /**
  * How many devices this origin can actually reopen — null until asked.

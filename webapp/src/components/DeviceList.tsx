@@ -23,6 +23,7 @@ import { ENABLE_HINT, SUPPORTED, resetDevice } from '@/device/advert'
 import { KEY_CHARS, cleanKey, spellsClear } from '@/device/access'
 import {
   REOPEN_HINT,
+  IS_ANDROID_APP,
   connect,
   connectTo,
   disconnect,
@@ -185,7 +186,8 @@ export function DeviceList() {
    * for the same reason, and it is what puts the key question in front of the person who just added
    * the device rather than at some later visit.
    *
-   * Called straight from the Add button, which is the user gesture `requestDevice()` needs.
+   * Called straight from Add, which is the user gesture Web Bluetooth needs to open its chooser;
+   * Android instead routes the request through its native scan bridge.
    */
   const add = () => {
     setAdding(true)
@@ -258,9 +260,8 @@ export function DeviceList() {
     <div className="mx-auto flex min-h-dvh max-w-2xl flex-col gap-4 px-4 py-5">
       <header className="flex items-baseline justify-between gap-3">
         <h1 className="text-xl font-semibold">Thermostats</h1>
-        {/* THIS BUTTON IS THE GESTURE `requestDevice()` NEEDS, so it opens the browser's own list
-            with nothing in between `[owner]`. A dialog here would spend the gesture and then have to
-            ask for a second one, to say what the list is about to show anyway. */}
+        {/* THIS BUTTON IS THE DEVICE-DISCOVERY ENTRY POINT `[owner]`: browsers need this gesture to
+            open their chooser, and Android sends it to the native scan bridge. */}
         <Button onClick={() => void add()}>
           <Plus /> Add
         </Button>
@@ -276,7 +277,7 @@ export function DeviceList() {
           where the thing that provoked it is. */}
       <LogStrip />
 
-      {!SUPPORTED && <HintCard hint={ENABLE_HINT} />}
+      {!IS_ANDROID_APP && !SUPPORTED && <HintCard hint={ENABLE_HINT} />}
 
       {/* THE ONE THING THAT MAKES A SAVED LIST WORTH HAVING, and the condition is the RESULT rather
           than the method. Chrome offers `getDevices()` with the permissions flag off and returns an
@@ -348,13 +349,23 @@ export function DeviceList() {
           list is empty by definition. (Import is ungated for the same reason: it IS the way a
           second address, a second phone or a reinstalled browser gets its thermostats back.
           Per-origin isolation is accepted rather than worked around `[owner]`.) */}
-      <AdvertDiagnostics />
+      {IS_ANDROID_APP ? (
+        <div className="rounded-xl border px-4 py-3 text-xs">
+          <div className="font-medium">Android Bluetooth bridge: available</div>
+          <p className="mt-2 text-muted-foreground">
+            The native transport is stubbed. Scanning, connecting, and receiving broadcasts are not
+            implemented yet.
+          </p>
+        </div>
+      ) : (
+        <AdvertDiagnostics />
+      )}
 
       {/* BELOW THE THERMOSTATS, not above them `[owner]`. Installing is worth offering, but it is
           not what somebody opened the page to do. It is always here — see the component, which says
           why waiting for the browser to volunteer is not good enough — and it goes only once the
           app is running installed. */}
-      <InstallHint />
+      {!IS_ANDROID_APP && <InstallHint />}
 
       {granting && (
         <GrantExplain

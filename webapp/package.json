@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "oxlint && tsc -b && vite build",
+    "build:android": "node tools/build_android.mjs",
     "lint": "oxlint",
     "typecheck": "tsc -b",
     "test": "node src/device/bthome.test.mjs && bun test --isolate .test.ts .test.tsx",

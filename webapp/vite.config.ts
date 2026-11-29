@@ -28,6 +28,7 @@ const here = dirname(fileURLToPath(import.meta.url))
  *   - `public/404.html`, which is how a cold deep link reaches the app at all on Pages.
  */
 const PAGES_BASE = '/eq3-custom-fw/'
+const androidBuild = process.env.VITE_ANDROID_BUILD === 'true'
 
 /**
  * WEB BLUETOOTH ONLY EXISTS IN A SECURE CONTEXT, and the failure is silent: over plain
@@ -75,6 +76,7 @@ if (!https) {
  * and that prompt exist to prevent.
  */
 const pwa = VitePWA({
+  disable: androidBuild,
   registerType: 'prompt',
   includeAssets: ['apple-touch-icon.png'],
   manifest: {
@@ -152,7 +154,7 @@ const pages404 = {
 
 export default defineConfig(({ command }) => ({
   // `serve` is the dev server and keeps the root; `build` is what goes to Pages. See PAGES_BASE.
-  base: command === 'build' ? PAGES_BASE : '/',
+  base: command === 'build' ? (androidBuild ? '/' : PAGES_BASE) : '/',
   plugins: [react(), tailwindcss(), pwa, pages404],
   resolve: { alias: { '@': resolve(here, 'src') } },
   server: {
