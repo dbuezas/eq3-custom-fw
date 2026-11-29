@@ -6,6 +6,7 @@ import { PanelMessage } from '@/components/PanelMessage'
 import { SoundButton } from '@/components/SoundButton'
 import { StatusControls } from '@/components/StatusControls'
 import { ENABLE_HINT, SUPPORTED } from '@/device/advert'
+import { IS_ANDROID_APP } from '@/device/link'
 import { advertAtom } from '@/state/atoms'
 
 /**
@@ -17,7 +18,7 @@ export function Status() {
 
   return (
     <div className="space-y-4">
-      {!SUPPORTED && <HintCard hint={ENABLE_HINT} />}
+      {!IS_ANDROID_APP && !SUPPORTED && <HintCard hint={ENABLE_HINT} />}
 
       {/* THE CONTROLS LEAD, and the broadcast follows them. They are why somebody opened this tab;
           the panel below is what the thermostat is saying, and it is a reading rather than a
