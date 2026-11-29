@@ -1,4 +1,4 @@
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, ExternalLink } from 'lucide-react'
 import { useSetAtom } from 'jotai'
 
 import { leaveAboutAtom } from '@/state/atoms'
@@ -22,10 +22,23 @@ export function About() {
         <h2 className="font-semibold">eQ-3 Thermostat Controller</h2>
         <p className="text-sm text-muted-foreground">
           Original web application by <strong className="text-foreground">David Buezas</strong>.
+          {' '}
+          <a
+            className="inline-flex items-center gap-1 text-primary underline underline-offset-4"
+            href="https://github.com/dbuezas/eq3-custom-fw"
+          >
+            Original repository <ExternalLink className="size-3" />
+          </a>
         </p>
         <p className="text-sm text-muted-foreground">
           Android version converted by <strong className="text-foreground">GitHub Copilot</strong>,
-          an AI assistant.
+          an AI assistant.{' '}
+          <a
+            className="inline-flex items-center gap-1 text-primary underline underline-offset-4"
+            href="https://github.com/rwg0/eq3-custom-fw/tree/main/androidapp"
+          >
+            Android app source <ExternalLink className="size-3" />
+          </a>
         </p>
       </section>
     </main>

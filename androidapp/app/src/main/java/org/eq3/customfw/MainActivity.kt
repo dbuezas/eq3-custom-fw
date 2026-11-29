@@ -2,12 +2,14 @@ package org.eq3.customfw
 
 import android.Manifest
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import android.widget.Toast
 import android.webkit.ConsoleMessage
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -64,7 +66,21 @@ class MainActivity : Activity() {
                 override fun shouldOverrideUrlLoading(
                     view: WebView,
                     request: WebResourceRequest,
-                ): Boolean = !isAppAssetUrl(request.url)
+                ): Boolean {
+                    if (isAppAssetUrl(request.url)) return false
+                    if (isAllowedExternalUrl(request.url)) {
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, request.url))
+                        } catch (_: ActivityNotFoundException) {
+                            Toast.makeText(
+                                this@MainActivity,
+                                "No app can open this link.",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    }
+                    return true
+                }
             }
         }
 
@@ -175,10 +191,18 @@ class MainActivity : Activity() {
     private fun isAppAssetUrl(uri: Uri) =
         uri.scheme == "https" && uri.host == APP_ASSET_HOST
 
+    private fun isAllowedExternalUrl(uri: Uri) =
+        uri.scheme == "https" && uri.host == GITHUB_HOST && uri.path in GITHUB_PATHS
+
     private companion object {
         const val BLUETOOTH_PERMISSION_REQUEST = 42
         const val APP_ASSET_HOST = "appassets.androidplatform.net"
         const val APP_ENTRY_URL = "https://$APP_ASSET_HOST/index.html"
+        const val GITHUB_HOST = "github.com"
+        val GITHUB_PATHS = setOf(
+            "/dbuezas/eq3-custom-fw",
+            "/rwg0/eq3-custom-fw/tree/main/androidapp",
+        )
         const val JS_BRIDGE_NAME = "ThermostatBluetooth"
         const val JS_FILE_BRIDGE_NAME = "ThermostatFiles"
         const val WEBVIEW_TAG = "ThermostatWebView"
