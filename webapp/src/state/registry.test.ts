@@ -168,12 +168,45 @@ test('an import keeps THIS origin’s reconnect handle, which the file cannot ca
     devices: [{ id: '00:1a:22:aa:bb:cc', mac: '00:1a:22:aa:bb:cc', name: 'new name', key: KEY }],
     presets: [],
   })
-  local.importJson(file)
+  let deriveHandleCalled = false
+  local.importJson(file, () => {
+    deriveHandleCalled = true
+    return 'android-derived'
+  })
 
   const row = local.get('00:1a:22:aa:bb:cc')!
   expect(row.name).toBe('new name') // a restore wins over what was here
   expect(row.key).toBe(KEY)
   expect(row.deviceId).toBe('granted-here') // ...except for the handle, which is not in the file
+  expect(deriveHandleCalled).toBe(false)
+})
+
+test('an Android import rebuilds its local handle from a known MAC', () => {
+  const local = fresh()
+  const file = toExport({
+    version: 1,
+    devices: [{ id: 'OEQ0000001', mac: '00:1a:22:aa:bb:cc', name: 'Bedroom', key: KEY }],
+    presets: [],
+  })
+
+  local.importJson(file, (mac) => `android:${mac}`)
+
+  expect(local.get('OEQ0000001')?.deviceId).toBe('android:001a22aabbcc')
+})
+
+test('an Android import leaves the handle unset when the thermostat has no MAC', () => {
+  const local = fresh()
+  const file = toExport({
+    version: 1,
+    devices: [{ id: 'OEQ0000001', serial: 'OEQ0000001', name: 'Bedroom' }],
+    presets: [],
+  })
+
+  local.importJson(file, () => {
+    throw new Error('a MAC-less row must not request a device ID')
+  })
+
+  expect(local.get('OEQ0000001')?.deviceId).toBeUndefined()
 })
 
 test('saved programmes travel in the export and come back on import', () => {

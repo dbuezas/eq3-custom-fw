@@ -23,6 +23,7 @@ import { ENABLE_HINT, SUPPORTED, resetDevice } from '@/device/advert'
 import { KEY_CHARS, cleanKey, spellsClear } from '@/device/access'
 import {
   androidCandidatesAtom,
+  androidDeviceIdForMac,
   androidScanErrorAtom,
   androidSelectionActiveAtom,
   cancelAndroidDeviceSelection,
@@ -309,7 +310,10 @@ export function DeviceList() {
   }
 
   const importContents = (contents: string) => {
-    const n = registry.importJson(contents)
+    const n = registry.importJson(
+      contents,
+      IS_ANDROID_APP ? androidDeviceIdForMac : undefined,
+    )
     log(`imported ${counted(n.devices, n.presets)}`)
   }
 

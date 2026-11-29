@@ -57,6 +57,7 @@ declare global {
   interface Window {
     ThermostatBluetooth?: {
       postMessage: (message: string) => void
+      deviceIdForAddress?: (address: string) => string
     }
   }
 }
@@ -231,6 +232,14 @@ function request(method: string, params: object, timeoutMs = 15_000): Promise<un
 
 export const hasAndroidBluetoothBridge = () =>
   typeof window !== 'undefined' && !!window.ThermostatBluetooth
+
+export function androidDeviceIdForMac(mac: string): string {
+  const deviceId = window.ThermostatBluetooth?.deviceIdForAddress?.(mac)
+  if (!deviceId || !/^[\da-f]{32}$/.test(deviceId)) {
+    throw new Error('Android could not create a device ID from the imported MAC address.')
+  }
+  return deviceId
+}
 
 function ensureListening() {
   if (!listening && typeof window !== 'undefined') {

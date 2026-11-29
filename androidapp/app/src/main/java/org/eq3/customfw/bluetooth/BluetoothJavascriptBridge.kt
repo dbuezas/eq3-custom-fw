@@ -12,6 +12,10 @@ class BluetoothJavascriptBridge(
     private val transport: BluetoothTransport,
 ) {
     @JavascriptInterface
+    fun deviceIdForAddress(address: String): String =
+        AndroidBluetoothDeviceId.fromAddress(address)
+
+    @JavascriptInterface
     fun postMessage(raw: String) {
         val request = try {
             JSONObject(raw)

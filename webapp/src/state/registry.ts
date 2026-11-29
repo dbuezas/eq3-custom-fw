@@ -24,14 +24,14 @@
  * The MAC is still stored whenever it is known, because things other than identity need it: the
  * BThome nonce is built from it, and it is what a person recognises.
  *
- * `deviceId` is Chrome's `BluetoothDevice.id` and is a **per-origin reconnect handle, nothing more**
- * — opaque, scoped to the origin, and MEANINGLESS IN AN EXPORTED FILE. So it is written down beside
- * the MAC and dropped on export; an imported row picks a new one up the first time that origin is
- * granted the device. Carrying it across would produce rows that look connectable and are not.
+ * `deviceId` is a local connection handle, not identity. Web Bluetooth's `BluetoothDevice.id` is
+ * opaque and per-origin, so it is meaningless in an export. Android uses a hash of the BLE address;
+ * an import can reconstruct that handle from the thermostat MAC when it is known. The field is still
+ * omitted from exports so browser grants are never mistaken for portable handles.
  *
- * PER-ORIGIN ISOLATION IS ACCEPTED, NOT WORKED AROUND `[owner]`. Storage, the Bluetooth permission
- * and `deviceId` are all origin-scoped, so a registry on one address is simply not the registry on
- * another. **Import/export IS the bridge** — that is why it is a feature and not a nicety.
+ * WEB ORIGIN ISOLATION IS ACCEPTED, NOT WORKED AROUND `[owner]`. Web storage, the Bluetooth
+ * permission and `deviceId` are all origin-scoped, so a registry on one address is simply not the
+ * registry on another. **Import/export IS the bridge** — that is why it is a feature and not a nicety.
  *
  * ================================================================================================
  * THE EXPORT CARRIES THE KEYS AND THE PINs, DELIBERATELY `[owner]`
@@ -100,7 +100,7 @@ export type Thermostat = {
    * diagnosed. `channelFor` in `device/link.ts` is where the absence is resolved.
    */
   channel?: 'sealed' | 'plain'
-  /** Chrome's per-origin handle. NOT identity, NOT exported — see the header. */
+  /** Local connection handle: a browser grant or Android's hashed BLE address. Not exported. */
   deviceId?: string
   /** When a row was first stored, so a list can be shown in a stable order. */
   addedAt?: number
@@ -198,19 +198,28 @@ export function toExport(r: Registry): string {
  * connectable row into a row that needs the chooser again. Everything else in the file wins: an
  * import is a restore, and a restore that keeps stale local values is not one.
  *
+ * An Android caller may provide a MAC-to-handle function for rows with a known MAC. That creates
+ * Android's local handle without changing the portable file format; web callers omit the function.
+ *
  * **Matching is by `id` alone, unlike `upsert`.** Both sides here are rows rather than a report from
  * a device, and a row's `id` is the identifier it was given when it was first met — so two files
  * describing one thermostat agree on it, and the serial/MAC cross-match `upsert` needs in order to
  * recognise an upgraded device has nothing to do here.
  */
-export function merge(current: Registry, incoming: string): Registry {
+export function merge(
+  current: Registry,
+  incoming: string,
+  deviceIdForMac?: (mac: string) => string,
+): Registry {
   const add = parse(incoming)
   if (add.devices.length === 0 && add.presets.length === 0)
     throw new Error('no thermostats or saved programmes in that file')
   const by = new Map(current.devices.map((d) => [d.id, d]))
   for (const d of add.devices) {
     const had = by.get(d.id)
-    by.set(d.id, { ...had, ...d, deviceId: had?.deviceId })
+    const deviceId =
+      had?.deviceId ?? (d.mac && deviceIdForMac ? deviceIdForMac(d.mac) : undefined)
+    by.set(d.id, { ...had, ...d, deviceId })
   }
   // Presets merge by NAME, the only identity they have; the file wins, as it does for a device.
   const presets = new Map(current.presets.map((p) => [p.name, p]))
@@ -396,8 +405,8 @@ export const registry = {
    * Returns how many thermostats and saved programmes the FILE held -- what the person just
    * imported, not the merged total -- or throws with something a person can read.
    */
-  importJson(text: string) {
-    const next = merge(state(), text)
+  importJson(text: string, deviceIdForMac?: (mac: string) => string) {
+    const next = merge(state(), text, deviceIdForMac)
     const file = parse(text)
     commit(next)
     return { devices: file.devices.length, presets: file.presets.length }

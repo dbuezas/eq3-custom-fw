@@ -20,7 +20,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ParcelUuid
 import android.util.Log
-import java.security.MessageDigest
 import java.util.ArrayDeque
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -595,7 +594,7 @@ class AndroidBluetoothTransport(
             val candidate = DiscoveredDevice("", name, result.rssi, serviceData)
             if (!matches(request, candidate)) return
 
-            val id = deviceId(bluetoothDevice)
+            val id = AndroidBluetoothDeviceId.fromAddress(bluetoothDevice.address)
             devices[id] = bluetoothDevice
             val discovered = candidate.copy(id = id)
             val waiters = synchronized(deviceWaiters) { deviceWaiters.remove(id).orEmpty() }
@@ -641,12 +640,6 @@ class AndroidBluetoothTransport(
         .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
         .setReportDelay(0)
         .build()
-
-    private fun deviceId(device: BluetoothDevice): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest(device.address.toByteArray(Charsets.UTF_8))
-        return digest.take(16).joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
-    }
 
     private fun parseUuid(value: String): UUID =
         UUID.fromString(value.trim().lowercase())
