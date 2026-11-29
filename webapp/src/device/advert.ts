@@ -222,11 +222,13 @@ export function resetDevice(id: string) {
 
 async function onAdvertisement(e: Event) {
   const ev = e as BluetoothAdvertisingEvent
+  const w = watches.get(ev.device.id)
+  if (!w) return
   const p = ev.serviceData?.get(BluetoothUUID.getService(BTHOME_SVC))
   await processAdvertisement(
     ev.device.id,
     ev.rssi ?? null,
-    p ? new Uint8Array(p.buffer, p.byteOffset, p.byteLength) : null,
+    p ? new Uint8Array(p.buffer) : null,
   )
 }
 

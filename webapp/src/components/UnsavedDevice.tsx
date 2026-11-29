@@ -76,9 +76,10 @@ export function UnsavedDevice() {
         <Alert variant="warn">
           <AlertDescription>
             <strong>This thermostat has not said which one it is.</strong> So it cannot be saved to
-            your list. That is what an interrupted firmware install leaves behind.
-            {!IS_ANDROID_APP &&
-              ' It can still be reinstalled from here. Once it runs a working firmware it answers again, and you can add it from the list as usual.'}
+            your list.
+            {IS_ANDROID_APP
+              ? ' That is what an interrupted firmware install leaves behind.'
+              : ' That is what an interrupted firmware install leaves behind, and it can still be reinstalled from here. Once it runs a working firmware it answers again, and you can add it from the list as usual.'}
           </AlertDescription>
         </Alert>
 

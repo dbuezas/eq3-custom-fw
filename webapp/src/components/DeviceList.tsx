@@ -223,12 +223,15 @@ export function DeviceList() {
         // it with the installer; Android temporarily disables firmware updates. There is nothing to
         // file it under, so it gets no row.
         fail(
-          'It connected, but never said which thermostat it is, so there is nothing to save. That ' +
-            'can happen after an interrupted firmware install. ' +
-            (IS_ANDROID_APP
-              ? 'Firmware updates are disabled in this Android build until tested on hardware. '
-              : 'The firmware can still be reinstalled from here. ') +
-            'It can also happen when the thermostat’s replies are not getting through.',
+          IS_ANDROID_APP
+            ? 'It connected, but never said which thermostat it is, so there is nothing to save. ' +
+                'That can happen after an interrupted firmware install. Firmware updates are ' +
+                'disabled in this Android build until tested on hardware. It can also happen when ' +
+                'the thermostat’s replies are not getting through.'
+            : 'It connected, but never said which thermostat it is, so there is nothing to save. ' +
+                'That is what a thermostat does when its firmware install was interrupted — it can ' +
+                'still be reinstalled, and it is also what ours does when its replies are not ' +
+                'getting through.',
         )
       })
       .catch((e: unknown) => {
@@ -333,7 +336,7 @@ export function DeviceList() {
         <h1 className="text-xl font-semibold">Thermostats</h1>
         {/* THIS BUTTON IS THE DEVICE-DISCOVERY ENTRY POINT `[owner]`: browsers need this gesture to
             open their chooser, and Android sends it to the native scan bridge. */}
-        <Button disabled={adding} onClick={() => void add()}>
+        <Button disabled={IS_ANDROID_APP && adding} onClick={() => void add()}>
           <Plus /> Add
         </Button>
       </header>
