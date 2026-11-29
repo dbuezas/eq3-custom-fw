@@ -185,13 +185,13 @@ test('an Android import rebuilds its local handle from a known MAC', () => {
   const local = fresh()
   const file = toExport({
     version: 1,
-    devices: [{ id: 'OEQ0000001', mac: '00:1a:22:aa:bb:cc', name: 'Bedroom', key: KEY }],
+    devices: [{ id: 'OEQ0000001', mac: '001A22AABBCC', name: 'Bedroom', key: KEY }],
     presets: [],
   })
 
   local.importJson(file, (mac) => `android:${mac}`)
 
-  expect(local.get('OEQ0000001')?.deviceId).toBe('android:001a22aabbcc')
+  expect(local.get('OEQ0000001')?.deviceId).toBe('android:00:1a:22:aa:bb:cc')
 })
 
 test('an Android import leaves the handle unset when the thermostat has no MAC', () => {
