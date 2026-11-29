@@ -28,6 +28,7 @@ import {
   cancelAndroidDeviceSelection,
   selectAndroidDevice,
 } from '@/device/androidBluetooth'
+import { openAndroidImportFile, saveAndroidExportFile } from '@/device/androidFiles'
 import {
   REOPEN_HINT,
   IS_ANDROID_APP,
@@ -281,9 +282,19 @@ export function DeviceList() {
   const exportFile = () => {
     // THE FILE CARRIES THE KEYS AND THE PINs, deliberately [owner] — a backup without them restores
     // a registry that can decrypt nothing. The threat model is the neighbour, not an attacker.
-    const url = URL.createObjectURL(
-      new Blob([registry.exportJson()], { type: 'application/json' }),
-    )
+    const contents = registry.exportJson()
+    if (IS_ANDROID_APP) {
+      void saveAndroidExportFile(contents)
+        .then((saved) => {
+          if (saved) log(`exported ${counted(devices.length, presets.length)}`)
+        })
+        .catch((error: unknown) => {
+          log(`that file could not be saved: ${error instanceof Error ? error.message : String(error)}`)
+        })
+      return
+    }
+
+    const url = URL.createObjectURL(new Blob([contents], { type: 'application/json' }))
     const a = document.createElement('a')
     a.href = url
     a.download = 'thermostats.json'
@@ -292,10 +303,23 @@ export function DeviceList() {
     log(`exported ${counted(devices.length, presets.length)}`)
   }
 
+  const importContents = (contents: string) => {
+    const n = registry.importJson(contents)
+    log(`imported ${counted(n.devices, n.presets)}`)
+  }
+
   const importFile = async (f: File) => {
     try {
-      const n = registry.importJson(await f.text())
-      log(`imported ${counted(n.devices, n.presets)}`)
+      importContents(await f.text())
+    } catch (e) {
+      log(`that file could not be read: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+
+  const importAndroidFile = async () => {
+    try {
+      const contents = await openAndroidImportFile()
+      if (contents !== null) importContents(contents)
     } catch (e) {
       log(`that file could not be read: ${e instanceof Error ? e.message : String(e)}`)
     }
@@ -490,7 +514,10 @@ export function DeviceList() {
         <Button
           variant="outline"
           className="flex-1 text-muted-foreground"
-          onClick={() => file.current?.click()}
+          onClick={() => {
+            if (IS_ANDROID_APP) void importAndroidFile()
+            else file.current?.click()
+          }}
         >
           <Upload /> Import
         </Button>
@@ -502,9 +529,8 @@ export function DeviceList() {
         >
           <Download /> Export
         </Button>
-        {/* THE ONE RAW INPUT LEFT IN THE APP, and deliberately: a file picker can only be opened
-            by clicking a real `<input type="file">`, so it is hidden and the visible Import button
-            clicks it. Styling it would be pointless — it is never seen. */}
+        {/* Browser import uses a hidden real `<input type="file">`; Android opens its system
+            document picker through the native bridge instead. */}
         <input
           ref={file}
           type="file"

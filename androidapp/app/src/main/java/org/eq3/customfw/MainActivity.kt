@@ -1,7 +1,8 @@
 package org.eq3.customfw
 
-import android.app.Activity
 import android.Manifest
+import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -20,6 +21,7 @@ import org.eq3.customfw.bluetooth.BluetoothJavascriptBridge
 class MainActivity : Activity() {
     private lateinit var bluetooth: AndroidBluetoothTransport
     private lateinit var webView: WebView
+    private lateinit var fileBridge: AndroidFileJavascriptBridge
     private val permissionCallbacks = mutableListOf<BluetoothCallback<Unit>>()
     private var permissionRequestActive = false
 
@@ -40,6 +42,8 @@ class MainActivity : Activity() {
             settings.javaScriptCanOpenWindowsAutomatically = false
             settings.setSupportMultipleWindows(false)
             addJavascriptInterface(BluetoothJavascriptBridge(this, bluetooth), JS_BRIDGE_NAME)
+            fileBridge = AndroidFileJavascriptBridge(this@MainActivity, this)
+            addJavascriptInterface(fileBridge, JS_FILE_BRIDGE_NAME)
             webChromeClient = object : WebChromeClient() {
                 override fun onConsoleMessage(message: ConsoleMessage): Boolean {
                     if (BuildConfig.DEBUG && message.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
@@ -72,6 +76,7 @@ class MainActivity : Activity() {
         if (::bluetooth.isInitialized) bluetooth.close()
         if (::webView.isInitialized) {
             webView.removeJavascriptInterface(JS_BRIDGE_NAME)
+            webView.removeJavascriptInterface(JS_FILE_BRIDGE_NAME)
             webView.stopLoading()
             webView.destroy()
         }
@@ -96,6 +101,14 @@ class MainActivity : Activity() {
         } else {
             super.onBackPressed()
         }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (::fileBridge.isInitialized && fileBridge.onActivityResult(requestCode, resultCode, data)) {
+            return
+        }
+        super.onActivityResult(requestCode, resultCode, data)
     }
 
     override fun onStop() {
@@ -167,6 +180,7 @@ class MainActivity : Activity() {
         const val APP_ASSET_HOST = "appassets.androidplatform.net"
         const val APP_ENTRY_URL = "https://$APP_ASSET_HOST/index.html"
         const val JS_BRIDGE_NAME = "ThermostatBluetooth"
+        const val JS_FILE_BRIDGE_NAME = "ThermostatFiles"
         const val WEBVIEW_TAG = "ThermostatWebView"
     }
 }

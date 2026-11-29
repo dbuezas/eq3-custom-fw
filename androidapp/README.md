@@ -46,6 +46,12 @@ when it returns to the foreground. The **Add** action shows nearby matching devi
 opens a GATT connection. Saved rows can reconnect using an opaque, stable handle; the Bluetooth
 address itself is not sent to JavaScript.
 
+## Import and export
+
+The Android **Import** and **Export** buttons use the system document picker. Choose a JSON backup
+to merge on import, or choose where to save `thermostats.json` on export. No broad storage
+permission is required. Backups contain thermostat keys and PINs, so store exported files securely.
+
 ## Bluetooth boundary
 
 The React UI calls Android through a typed request/event bridge hosted by the app's local WebView.
