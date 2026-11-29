@@ -3,6 +3,9 @@
 This is the Android host for the eQ-3 thermostat React app. The UI is built from `webapp/` and
 packaged as local WebView assets, so it remains available offline.
 
+The launcher icon reuses the web app's thermostat dial artwork with a warm red-orange dial to
+distinguish the Android app.
+
 ## Open and run
 
 The Android build compiles the React app from `webapp/` and stages the output as local WebView
