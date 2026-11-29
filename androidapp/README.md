@@ -7,8 +7,8 @@ stages.
 ## Open and run
 
 Open this `androidapp` directory in Android Studio, let Gradle sync, then run the `app` configuration
-on an emulator or Android device. The project requires JDK 17 and Android SDK Platform 35. The app
-currently targets Android 15 (API 35) and supports Android 6.0 (API 23) and later.
+on an emulator or Android device. The project requires JDK 17 and Android SDK Platform 34. The app
+currently targets Android 14 (API 34) and supports Android 6.0 (API 23) and later.
 
 No Bluetooth permissions are declared yet. Add only the permissions needed when implementing the
 native Bluetooth layer.

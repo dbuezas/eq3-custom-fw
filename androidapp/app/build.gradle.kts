@@ -5,12 +5,12 @@ plugins {
 
 android {
     namespace = "org.eq3.customfw"
-    compileSdk = 35
+    compileSdk = 34
 
     defaultConfig {
         applicationId = "org.eq3.customfw"
         minSdk = 23
-        targetSdk = 35
+        targetSdk = 34
         versionCode = 1
         versionName = "1.0"
     }
