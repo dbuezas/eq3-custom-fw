@@ -1,0 +1,4 @@
+# Formatting for the scripts this fork adds. Upstream's two scripts are excluded so formatting never rewrites
+# their files.
+line-length = 120
+extend-exclude = ["flash.py", "ble_chip_via_uart.py"]
