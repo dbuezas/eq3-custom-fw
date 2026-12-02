@@ -1,8 +1,11 @@
 # The scripts
 
-Two programs. One installs firmware over Bluetooth; the other gets Bluetooth working again when it
-has stopped. Most people only ever need the first, and most people do not need either — the
-[web page](https://dbuezas.github.io/eq3-custom-fw/) does the same install with nothing to set up.
+Two programs that touch a thermostat, and two that only work on files. `flash.py` installs firmware
+over Bluetooth; `ble_chip_via_uart.py` gets Bluetooth working again when it has stopped.
+`firmware_crypto.py` and `firmware_image.py` open, inspect and patch the thermostat's firmware image
+on your computer, with no device involved. Most people only ever need the first, and most people do
+not need any — the [web page](https://dbuezas.github.io/eq3-custom-fw/) does the same install with
+nothing to set up.
 
 Reach for these when the page cannot help: no Chrome, no Bluetooth in the browser, a machine with no
 screen, several thermostats to do in a row, or a radio that no longer answers at all.
@@ -118,6 +121,33 @@ script keeps retrying and continues once the board is dry.
 `python3 ble_chip_via_uart.py --help` lists the rest. **`flash` overwrites the whole chip including
 its Bluetooth address**, so use it only to restore a dump from that same thermostat; `flash-fw`
 writes only firmware and leaves the identity alone.
+
+## `firmware_crypto.py` and `firmware_image.py` — working on the thermostat image
+
+These never touch a thermostat; they transform and check files. Use them to see what an image
+contains, to disassemble it, or to make a small change and get a valid image back.
+
+```sh
+python3 firmware_crypto.py decrypt  stm8-1.48.enc stm8-1.48.stream.bin  # .enc -> decrypted stream
+python3 firmware_crypto.py encrypt  stm8-1.48.stream.bin out.enc        # and back
+python3 firmware_crypto.py selftest ../webapp/public/firmware           # every stm8-*.enc decrypts and round-trips
+
+python3 firmware_image.py verify  ../webapp/public/firmware/stm8-*.enc  # intact? frame CRCs, stream, image CRC
+python3 firmware_image.py info    stm8-1.48.enc                         # what it writes where, room for patches
+python3 firmware_image.py flatten stm8-1.48.enc flash-1.48.bin          # 32 KiB flash image at 0x8000
+python3 firmware_image.py patch   stm8-1.48.enc my.enc 0xdc22:cdab1d:cdff80 -f more.patch
+python3 firmware_image.py selftest ../webapp/public/firmware            # every image, and every rule
+```
+
+A decrypted image is not a picture of flash but a short program for the thermostat's bootloader;
+`flatten` runs it the way the bootloader does. `patch` changes bytes in place, names the bytes it
+expects to replace so a patch cannot land on the wrong version, and fixes the image CRC the
+bootloader checks at start-up. A patched image can be replaced with `flash.py <device> --release
+1.48` like any other — as long as it still starts and still takes updates.
+
+The format is in [`FIRMWARE.md`](../FIRMWARE.md); the details of each script are at the top of its
+file. Both need Python 3.10+ and `pycryptodome` (also declared inline, so `uv run` works with
+nothing installed). Unlike the rest of this repository, these two files are public domain (CC0 1.0).
 
 ## If something goes wrong
 
