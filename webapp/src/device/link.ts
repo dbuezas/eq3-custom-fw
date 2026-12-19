@@ -1403,6 +1403,10 @@ async function open(d: BluetoothDevice) {
   // range and answer at all.
   const server = await bounded('connecting', CONNECT_TIMEOUT_MS, d.gatt!.connect()).catch(
     (e: unknown) => {
+      // GIVING UP CANCELS THE ATTEMPT. Otherwise a connection the platform completes a moment later
+      // is held with no link behind it, and the thermostat, which takes one at a time, refuses
+      // everybody else until something hangs it up.
+      d.gatt!.disconnect()
       // HEARD BUT NOT CONNECTABLE IS USUALLY SOMEBODY ELSE'S LINK `[owner]`. The thermostat takes
       // one connection at a time and keeps broadcasting while it is held, so a unit that is plainly
       // on the air and still refuses is most often held by Home Assistant's own thermostat

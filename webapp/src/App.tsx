@@ -1,5 +1,6 @@
 import { useAtomValue } from 'jotai'
 
+import { About } from '@/components/About'
 import { ConnectBar } from '@/components/ConnectBar'
 import { DeviceList } from '@/components/DeviceList'
 import { NotAnswering } from '@/components/NotAnswering'
@@ -13,13 +14,16 @@ import { Display } from '@/sections/Display'
 import { Install } from '@/sections/Install'
 import { Settings } from '@/sections/Settings'
 import { Status } from '@/sections/Status'
+import { AndroidChooser } from '@/components/AndroidChooser'
+import { IS_ANDROID_APP } from '@/device/nativeBridge'
 import { useLinkBridge } from '@/device/useLink'
 import { useRouteLink } from '@/device/useRouteLink'
 import { TEST_MODE } from '@/device/testMode'
-import { openDeviceAtom, sectionAtom, unsavedAtom } from '@/state/atoms'
+import { aboutAtom, openDeviceAtom, sectionAtom, unsavedAtom } from '@/state/atoms'
 
 /**
  * THE SHELL, AND THE ONLY PLACE THE APP'S SHAPE IS DECIDED — a list, then four tabs `[owner]`.
+ * (The Android app adds an About screen, reached from the list.)
  *
  * **THE SAVED-THERMOSTAT LIST IS THE FRONT DOOR, and it covers everything until a thermostat is
  * picked** `[owner]`. Not a tab and not a menu behind the device name: the app opens on the list,
@@ -63,6 +67,8 @@ export default function App() {
           `device/testMode.ts`. */}
       {TEST_MODE && <TestBanner />}
       <Screens />
+      {/* The Android app's stand-in for Chrome's device chooser; nothing unless one is open. */}
+      <AndroidChooser />
     </>
   )
 }
@@ -70,9 +76,12 @@ export default function App() {
 function Screens() {
   useLinkBridge()
   useRouteLink()
+  const about = useAtomValue(aboutAtom)
   const section = useAtomValue(sectionAtom)
   const open = useAtomValue(openDeviceAtom)
   const unsaved = useAtomValue(unsavedAtom)
+
+  if (IS_ANDROID_APP && about) return <About />
 
   // A LIVE LINK WITH NO ROW BEHIND IT — a thermostat that cannot say which one it is, which is what
   // an interrupted firmware install leaves. It has its own screen because it can do exactly one

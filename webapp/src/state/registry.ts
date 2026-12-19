@@ -28,6 +28,8 @@
  * — opaque, scoped to the origin, and MEANINGLESS IN AN EXPORTED FILE. So it is written down beside
  * the MAC and dropped on export; an imported row picks a new one up the first time that origin is
  * granted the device. Carrying it across would produce rows that look connectable and are not.
+ * The Android app is the exception that proves it: there the handle IS the MAC, so its import
+ * rebuilds the handle from the file's MAC (`merge`'s `handleFor`, `device/androidBluetooth.ts`).
  *
  * PER-ORIGIN ISOLATION IS ACCEPTED, NOT WORKED AROUND `[owner]`. Storage, the Bluetooth permission
  * and `deviceId` are all origin-scoped, so a registry on one address is simply not the registry on
@@ -203,14 +205,15 @@ export function toExport(r: Registry): string {
  * describing one thermostat agree on it, and the serial/MAC cross-match `upsert` needs in order to
  * recognise an upgraded device has nothing to do here.
  */
-export function merge(current: Registry, incoming: string): Registry {
+export function merge(current: Registry, incoming: string, handleFor?: (mac: string) => string): Registry {
   const add = parse(incoming)
   if (add.devices.length === 0 && add.presets.length === 0)
     throw new Error('no thermostats or saved programmes in that file')
   const by = new Map(current.devices.map((d) => [d.id, d]))
   for (const d of add.devices) {
     const had = by.get(d.id)
-    by.set(d.id, { ...had, ...d, deviceId: had?.deviceId })
+    const deviceId = had?.deviceId ?? (d.mac && handleFor ? handleFor(d.mac) : undefined)
+    by.set(d.id, { ...had, ...d, deviceId })
   }
   // Presets merge by NAME, the only identity they have; the file wins, as it does for a device.
   const presets = new Map(current.presets.map((p) => [p.name, p]))
@@ -396,8 +399,8 @@ export const registry = {
    * Returns how many thermostats and saved programmes the FILE held -- what the person just
    * imported, not the merged total -- or throws with something a person can read.
    */
-  importJson(text: string) {
-    const next = merge(state(), text)
+  importJson(text: string, handleFor?: (mac: string) => string) {
+    const next = merge(state(), text, handleFor)
     const file = parse(text)
     commit(next)
     return { devices: file.devices.length, presets: file.presets.length }

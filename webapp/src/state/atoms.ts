@@ -107,7 +107,16 @@ export const linkFor = atomFamily((rowId: string) =>
  * owns the mapping and says why. They are re-exported here so every reader still has one place to
  * ask where the app is.
  */
-export { sectionAtom, leaveAtom, unsavedAtom, openUnsavedAtom, type Section } from './route'
+export {
+  aboutAtom,
+  leaveAboutAtom,
+  openAboutAtom,
+  sectionAtom,
+  leaveAtom,
+  unsavedAtom,
+  openUnsavedAtom,
+  type Section,
+} from './route'
 export { openIdAtom }
 
 /** The open thermostat's row, or null. */
