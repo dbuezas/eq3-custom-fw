@@ -1,584 +1,398 @@
+/**
+ * WEB BLUETOOTH, PROVIDED BY THE ANDROID APP — so the rest of the app never asks which one it has.
+ *
+ * The Android app (`androidapp/`) loads this same web app into a WebView, which has no Web Bluetooth.
+ * It exposes Android's own Bluetooth stack instead, as a message bridge (`window.ThermostatBluetooth`,
+ * `androidapp/.../BluetoothJavascriptBridge.kt`). `installAndroidBluetooth` turns that bridge into
+ * the slice of the Web Bluetooth API this app uses — `navigator.bluetooth.requestDevice` and
+ * `getDevices`, `BluetoothDevice.watchAdvertisements` and its `advertisementreceived` event, the GATT
+ * server, service and characteristic, and `BluetoothUUID.getService` — and nothing more.
+ *
+ * **ONE PLATFORM CHECK, HERE, RATHER THAN ONE PER FEATURE.** `link.ts`, `advert.ts` and every view
+ * call Web Bluetooth exactly as they do in Chrome, so a feature added later works on Android without
+ * anybody remembering that Android exists. Where Android has no equivalent of something Chrome draws
+ * itself — the device chooser — this module keeps the state (`chooserAtom`) and
+ * `components/AndroidChooser.tsx` draws it.
+ *
+ * How the parts map:
+ * - **The chooser and the grants.** Chrome asks the person to pick a device and remembers the pick
+ *   per origin. Here the pick is made in `AndroidChooser` from a live scan, and the grant is the
+ *   device id kept in `localStorage` (`GRANTS_KEY`), which is what `getDevices` hands back.
+ * - **The device id** is the Android app's: a hash of the radio's address
+ *   (`AndroidBluetoothDeviceId.kt`), stable across launches, opaque like Chrome's.
+ * - **Adverts.** One unfiltered native scan runs while anything is watched or the chooser is open;
+ *   each result is delivered to the watched device as an `advertisementreceived` event carrying the
+ *   same fields Chrome's does (`device`, `rssi`, `serviceData`).
+ * - **GATT.** One request per call, answered by id. The native side queues its operations one at a
+ *   time per device, and `link.ts`'s `request()` queue still sits in front of it, so the one-write-
+ *   in-flight rule (`webapp/README.md`) holds unchanged.
+ * - **Connecting** needs the radio's address, which Android learns from a scan result; the native
+ *   `connect` waits for one. `link.ts`'s `openLink` already waits until a device has been heard.
+ */
 import { atom, getDefaultStore } from 'jotai'
-
-export type AndroidNameFilter = {
-  exactName?: string
-  namePrefix?: string
-}
-
-export type AndroidScanRequest = {
-  nameFilters: AndroidNameFilter[]
-  serviceDataUuids: string[]
-}
-
-export type AndroidGattCharacteristic = {
-  serviceUuid: string
-  characteristicUuid: string
-}
-
-export type AndroidCharacteristicCapabilities = {
-  read: boolean
-  write: boolean
-  writeWithoutResponse: boolean
-  notify: boolean
-  indicate: boolean
-}
-
-export type AndroidWriteMode = 'WITH_RESPONSE' | 'WITHOUT_RESPONSE'
-
-type AndroidReply = {
-  type: 'response'
-  id: string
-  ok: boolean
-  error?: { message?: string }
-  result?: unknown
-}
-
-type AndroidEvent = {
-  type: 'event'
-  event: string
-  data: unknown
-}
-
-type AndroidMessage = AndroidReply | AndroidEvent
-
-export type AndroidDeviceCandidate = {
-  id: string
-  name: string | null
-  rssi: number
-  lastSeenAt: number
-}
-
-export const androidCandidatesAtom = atom<AndroidDeviceCandidate[]>([])
-export const androidSelectionActiveAtom = atom(false)
-export const androidScanErrorAtom = atom<string | null>(null)
-const store = getDefaultStore()
 
 declare global {
   interface Window {
-    ThermostatBluetooth?: {
-      postMessage: (message: string) => void
-      deviceIdForAddress?: (address: string) => string
-    }
+    ThermostatBluetooth?: { postMessage: (message: string) => void }
   }
 }
 
-const pending = new Map<
-  string,
-  { resolve: (value: unknown) => void; reject: (error: Error) => void }
->()
-const listeners = new Set<(event: AndroidEvent) => void>()
-const nativeDevices = new Map<string, AndroidBluetoothDevice>()
-const discoveredAt = new Map<string, number>()
-const discoveryWaiters = new Map<string, Set<() => void>>()
-let selection:
-  | {
-      filters: AndroidScanRequest
-      resolve: (device: AndroidDeviceCandidate) => void
-      reject: (error: Error) => void
-    }
-  | undefined
-let listening = false
+export const IS_ANDROID_APP = typeof window !== 'undefined' && !!window.ThermostatBluetooth
+
+/** A device the open chooser has heard, newest reading first-come order. */
+export type ChooserCandidate = { id: string; name: string | null; rssi: number; lastSeenAt: number }
+
+/** The open chooser: what the caller asked to see, and what has been heard so far. Null when closed. */
+export const chooserAtom = atom<{ candidates: ChooserCandidate[] } | null>(null)
+
+const store = getDefaultStore()
+const GRANTS_KEY = 'android-bluetooth-grants'
+const BASE_UUID_TAIL = '-0000-1000-8000-00805f9b34fb'
+
+// ------------------------------------------------------------------------------------------------
+// The bridge: one request per call, matched by id; everything else arrives as an event.
+// ------------------------------------------------------------------------------------------------
+
+type NativeEvent = { type: 'event'; event: string; data: Record<string, unknown> }
+type NativeReply = { type: 'response'; id: string; ok: boolean; error?: { message?: string }; result?: unknown }
+
+const pending = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void }>()
 let sequence = 0
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null
-}
-
-function parseMessage(value: unknown): AndroidMessage | null {
-  if (!isRecord(value)) return null
-  if (value.type === 'response' && typeof value.id === 'string' && typeof value.ok === 'boolean') {
-    return value as AndroidReply
-  }
-  if (value.type === 'event' && typeof value.event === 'string') return value as AndroidEvent
-  return null
-}
-
-function receiveMessage(event: Event) {
-  if (!(event instanceof CustomEvent)) return
-  const message = parseMessage(event.detail)
-  if (!message) return
-
-  if (message.type === 'event') {
-    receiveNativeEvent(message)
-    for (const listener of listeners) listener(message)
-    return
-  }
-
-  const waiter = pending.get(message.id)
-  if (!waiter) return
-  pending.delete(message.id)
-  if (message.ok) {
-    waiter.resolve(message.result)
-  } else {
-    waiter.reject(new Error(message.error?.message || 'Native Bluetooth operation failed.'))
-  }
-}
-
-function receiveNativeEvent(event: AndroidEvent) {
-  if (!isRecord(event.data)) return
-  const data = event.data
-
-  if (event.event === 'deviceFound') {
-    if (typeof data.id !== 'string' || typeof data.rssi !== 'number') return
-    const seenAt = Date.now()
-    const candidate: AndroidDeviceCandidate = {
-      id: data.id,
-      name: typeof data.name === 'string' ? data.name : null,
-      rssi: data.rssi,
-      lastSeenAt: seenAt,
-    }
-    getAndroidBluetoothDevice(candidate.id, candidate.name)
-    discoveredAt.set(candidate.id, seenAt)
-    for (const waiter of discoveryWaiters.get(candidate.id) ?? []) waiter()
-    discoveryWaiters.delete(candidate.id)
-
-    if (selection && matchesAndroidScan(data, selection.filters)) {
-      const current = store.get(androidCandidatesAtom)
-      const index = current.findIndex((item) => item.id === candidate.id)
-      const updated =
-        index === -1
-          ? [...current, candidate]
-          : current.map((item, itemIndex) =>
-              itemIndex === index
-                ? { ...item, name: candidate.name, rssi: candidate.rssi, lastSeenAt: seenAt }
-                : item,
-            )
-      store.set(androidCandidatesAtom, updated)
-    }
-    return
-  }
-
-  if (event.event === 'connectionState') {
-    if (typeof data.deviceId !== 'string' || typeof data.state !== 'string') return
-    const device = nativeDevices.get(data.deviceId)
-    if (!device) return
-    device.gattServer.connected = data.state === 'connected'
-    if (data.state === 'disconnected') {
-      device.dispatchEvent(new Event('gattserverdisconnected'))
-    }
-    return
-  }
-
-  if (event.event === 'notification') {
-    if (
-      typeof data.deviceId !== 'string' ||
-      typeof data.serviceUuid !== 'string' ||
-      typeof data.characteristicUuid !== 'string' ||
-      !isByteArray(data.value)
-    ) {
-      return
-    }
-    nativeDevices
-      .get(data.deviceId)
-      ?.characteristic(data.serviceUuid, data.characteristicUuid)
-      .receive(data.value)
-    return
-  }
-
-  if (event.event === 'scanError') {
-    const message = typeof data.message === 'string' ? data.message : 'Android Bluetooth scanning failed.'
-    store.set(androidScanErrorAtom, message)
-    cancelAndroidDeviceSelection(new Error(message))
-  }
-}
-
-function matchesAndroidScan(data: Record<string, unknown>, scan: AndroidScanRequest) {
-  const name = typeof data.name === 'string' ? data.name : null
-  const nameMatch = scan.nameFilters.some(
-    (filter) =>
-      (filter.exactName !== undefined && filter.exactName === name) ||
-      (filter.namePrefix !== undefined && name?.startsWith(filter.namePrefix)),
-  )
-  const serviceData =
-    isRecord(data.serviceData) && data.serviceData !== null ? data.serviceData : {}
-  const serviceDataMatch = scan.serviceDataUuids.some((uuid) =>
-    Object.keys(serviceData).some((key) => key.toLowerCase() === uuid.toLowerCase()),
-  )
-  return nameMatch || serviceDataMatch
-}
-
-function request(method: string, params: object, timeoutMs = 15_000): Promise<unknown> {
-  const bridge = window.ThermostatBluetooth
-  if (!bridge) return Promise.reject(new Error('The Android Bluetooth bridge is unavailable.'))
-  ensureListening()
-
-  const id = `web-${Date.now()}-${++sequence}`
-  return new Promise<unknown>((resolve, reject) => {
+function call(method: string, params: object = {}, timeoutMs = 15_000): Promise<unknown> {
+  const id = `web-${++sequence}`
+  return new Promise((resolve, reject) => {
     const timer = window.setTimeout(() => {
       pending.delete(id)
-      reject(new Error('Android did not answer the Bluetooth request.'))
+      reject(new Error(`Android did not answer the Bluetooth request (${method}).`))
     }, timeoutMs)
-
     pending.set(id, {
-      resolve: (value) => {
-        window.clearTimeout(timer)
-        resolve(value)
-      },
-      reject: (error) => {
-        window.clearTimeout(timer)
-        reject(error)
-      },
+      resolve: (v) => (window.clearTimeout(timer), resolve(v)),
+      reject: (e) => (window.clearTimeout(timer), reject(e)),
     })
-
     try {
-      bridge.postMessage(JSON.stringify({ id, method, params }))
-    } catch (error) {
+      window.ThermostatBluetooth!.postMessage(JSON.stringify({ id, method, params }))
+    } catch (e) {
       pending.delete(id)
       window.clearTimeout(timer)
-      reject(error instanceof Error ? error : new Error(String(error)))
+      reject(e instanceof Error ? e : new Error(String(e)))
     }
   })
 }
 
-export const hasAndroidBluetoothBridge = () =>
-  typeof window !== 'undefined' && !!window.ThermostatBluetooth
-
-export function androidDeviceIdForMac(mac: string): string {
-  const deviceId = window.ThermostatBluetooth?.deviceIdForAddress?.(mac)
-  if (!deviceId || !/^[\da-f]{32}$/.test(deviceId)) {
-    throw new Error('Android could not create a device ID from the imported MAC address.')
-  }
-  return deviceId
-}
-
-function ensureListening() {
-  if (!listening && typeof window !== 'undefined') {
-    window.addEventListener('thermostat-native-message', receiveMessage)
-    listening = true
+function onNativeMessage(e: Event) {
+  const m = (e as CustomEvent).detail as NativeReply | NativeEvent | undefined
+  if (m?.type === 'response') {
+    const w = pending.get(m.id)
+    if (!w) return
+    pending.delete(m.id)
+    if (m.ok) w.resolve(m.result)
+    else w.reject(new Error(m.error?.message || 'Android Bluetooth operation failed.'))
+  } else if (m?.type === 'event' && m.data && typeof m.data === 'object') {
+    onNativeEvent(m.event, m.data)
   }
 }
 
-export const startAndroidScan = async (scan: AndroidScanRequest) => {
-  store.set(androidScanErrorAtom, null)
+function onNativeEvent(event: string, d: Record<string, unknown>) {
+  if (event === 'deviceFound' && typeof d.id === 'string' && typeof d.rssi === 'number') {
+    const name = typeof d.name === 'string' ? d.name : null
+    const device = deviceFor(d.id, name)
+    heardChooser(d.id, name, d.rssi)
+    if (device.watchingAdvertisements) device.advertised(d.rssi, d.serviceData)
+  } else if (event === 'connectionState' && typeof d.deviceId === 'string') {
+    const device = devices.get(d.deviceId)
+    if (!device) return
+    device.gatt.connected = d.state === 'connected'
+    if (d.state === 'disconnected') device.dispatchEvent(new Event('gattserverdisconnected'))
+  } else if (event === 'notification' && typeof d.deviceId === 'string') {
+    devices
+      .get(d.deviceId)
+      ?.characteristic(String(d.serviceUuid), String(d.characteristicUuid))
+      .receive(bytes(d.value))
+  } else if (event === 'scanError') {
+    scanning = false
+    const why = typeof d.message === 'string' ? d.message : 'Android Bluetooth scanning failed.'
+    closeChooser(new Error(why))
+  }
+}
+
+// ------------------------------------------------------------------------------------------------
+// Scanning: one native scan, on while anything needs it.
+// ------------------------------------------------------------------------------------------------
+
+let scanning = false
+
+function wantScan() {
+  return store.get(chooserAtom) !== null || [...devices.values()].some((d) => d.watchingAdvertisements)
+}
+
+/** Start or stop the native scan to match what is wanted now. Called after every change to that. */
+function reconcileScan(): Promise<void> {
+  const want = wantScan()
+  if (want === scanning) return Promise.resolve()
+  scanning = want
+  return want
+    ? call('startScan', { nameFilters: [], serviceDataUuids: [] }, 120_000).then(
+        () => {},
+        (e: unknown) => {
+          scanning = false
+          throw e
+        },
+      )
+    : call('stopScan').then(() => {})
+}
+
+// ------------------------------------------------------------------------------------------------
+// The chooser, and the grants it records.
+// ------------------------------------------------------------------------------------------------
+
+type Filter = { name?: string; namePrefix?: string }
+let choosing: { filters: Filter[]; resolve: (d: BluetoothDevice) => void; reject: (e: Error) => void } | null =
+  null
+
+function grants(): string[] {
   try {
-    await request('startScan', scan, 120_000)
-  } catch (error) {
-    store.set(
-      androidScanErrorAtom,
-      error instanceof Error ? error.message : String(error),
-    )
-    throw error
+    const v: unknown = JSON.parse(localStorage.getItem(GRANTS_KEY) ?? '[]')
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
   }
 }
 
-export async function chooseAndroidDevice(scan: AndroidScanRequest): Promise<AndroidDeviceCandidate> {
-  ensureListening()
-  if (selection) throw new Error('A Bluetooth device selection is already active.')
-  store.set(androidScanErrorAtom, null)
-  store.set(androidCandidatesAtom, [])
-  store.set(androidSelectionActiveAtom, true)
-  const chosen = new Promise<AndroidDeviceCandidate>((resolve, reject) => {
-    selection = { filters: scan, resolve, reject }
+function grant(id: string) {
+  const g = grants()
+  if (!g.includes(id)) localStorage.setItem(GRANTS_KEY, JSON.stringify([...g, id]))
+}
+
+function heardChooser(id: string, name: string | null, rssi: number) {
+  const open = store.get(chooserAtom)
+  if (!open || !choosing) return
+  const wanted = choosing.filters.some(
+    (f) => (f.name !== undefined && f.name === name) || (f.namePrefix !== undefined && !!name?.startsWith(f.namePrefix)),
+  )
+  if (!wanted) return
+  const seen = { id, name, rssi, lastSeenAt: Date.now() }
+  const rest = open.candidates.filter((c) => c.id !== id)
+  const at = open.candidates.findIndex((c) => c.id === id)
+  store.set(chooserAtom, {
+    candidates: at === -1 ? [...rest, seen] : open.candidates.map((c) => (c.id === id ? seen : c)),
   })
-  try {
-    await request('startScan', scan, 120_000)
-  } catch (error) {
-    cancelAndroidDeviceSelection(error instanceof Error ? error : new Error(String(error)))
-  }
+}
+
+/** The person picked a device in `AndroidChooser`. */
+export function choose(id: string) {
+  const c = choosing
+  if (!c) return
+  choosing = null
+  store.set(chooserAtom, null)
+  grant(id)
+  c.resolve(deviceFor(id) as unknown as BluetoothDevice)
+  void reconcileScan().catch(() => {})
+}
+
+/** The chooser was dismissed, or the scan behind it failed. */
+export function closeChooser(
+  error: Error = Object.assign(new Error('User cancelled the requestDevice() chooser.'), {
+    name: 'NotFoundError',
+  }),
+) {
+  const c = choosing
+  if (!c) return
+  choosing = null
+  store.set(chooserAtom, null)
+  c.reject(error)
+  void reconcileScan().catch(() => {})
+}
+
+async function requestDevice(options: { filters?: Filter[] }): Promise<BluetoothDevice> {
+  if (choosing) throw new Error('A device chooser is already open.')
+  const chosen = new Promise<BluetoothDevice>((resolve, reject) => {
+    choosing = { filters: options.filters ?? [], resolve, reject }
+  })
+  store.set(chooserAtom, { candidates: [] })
+  reconcileScan().catch((e: unknown) => closeChooser(e instanceof Error ? e : new Error(String(e))))
   return chosen
 }
 
-export function selectAndroidDevice(deviceId: string) {
-  const candidate = store.get(androidCandidatesAtom).find((item) => item.id === deviceId)
-  if (!candidate || !selection) return
-  const current = selection
-  selection = undefined
-  store.set(androidSelectionActiveAtom, false)
-  current.resolve(candidate)
+// ------------------------------------------------------------------------------------------------
+// Device, GATT server, service, characteristic — the shapes link.ts and advert.ts use.
+// ------------------------------------------------------------------------------------------------
+
+const devices = new Map<string, AndroidDevice>()
+
+function deviceFor(id: string, name: string | null = null): AndroidDevice {
+  const d = devices.get(id) ?? new AndroidDevice(id)
+  if (name) d.name = name
+  devices.set(id, d)
+  return d
 }
 
-export function cancelAndroidDeviceSelection(
-  error = new Error('Bluetooth device selection cancelled.'),
-) {
-  if (!selection) return
-  const current = selection
-  selection = undefined
-  store.set(androidSelectionActiveAtom, false)
-  current.reject(error)
-}
-
-export const stopAndroidScan = async () => {
-  await request('stopScan', {})
-}
-
-export const connectAndroidDevice = async (deviceId: string) => {
-  await request('connect', { deviceId }, 75_000)
-}
-
-export const disconnectAndroidDevice = async (deviceId: string) => {
-  await request('disconnect', { deviceId })
-}
-
-function isByte(value: unknown): value is number {
-  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 255
-}
-
-function isByteArray(value: unknown): value is number[] {
-  return Array.isArray(value) && value.every(isByte)
-}
-
-export async function readAndroidCharacteristic(
-  deviceId: string,
-  characteristic: AndroidGattCharacteristic,
-): Promise<Uint8Array> {
-  const value = await request('read', { deviceId, ...characteristic })
-  if (!isByteArray(value)) throw new Error('Android returned an invalid Bluetooth value.')
-  return Uint8Array.from(value)
-}
-
-export async function getAndroidCharacteristicCapabilities(
-  deviceId: string,
-  characteristic: AndroidGattCharacteristic,
-): Promise<AndroidCharacteristicCapabilities> {
-  const value = await request('getCharacteristicCapabilities', { deviceId, ...characteristic })
-  if (
-    !isRecord(value) ||
-    !['read', 'write', 'writeWithoutResponse', 'notify', 'indicate'].every(
-      (key) => typeof value[key] === 'boolean',
-    )
-  ) {
-    throw new Error('Android returned invalid Bluetooth characteristic capabilities.')
-  }
-  return value as AndroidCharacteristicCapabilities
-}
-
-export const writeAndroidCharacteristic = async (
-  deviceId: string,
-  characteristic: AndroidGattCharacteristic,
-  value: ArrayLike<number>,
-  mode: AndroidWriteMode,
-) => {
-  await request('write', { deviceId, ...characteristic, value: Array.from(value), mode })
-}
-
-export const setAndroidNotifications = async (
-  deviceId: string,
-  characteristic: AndroidGattCharacteristic,
-  enabled: boolean,
-) => {
-  await request('setNotifications', { deviceId, ...characteristic, enabled }, enabled ? 300_000 : 15_000)
-}
-
-export function listenToAndroidBluetooth(
-  listener: (event: AndroidEvent) => void,
-): () => void {
-  ensureListening()
-  listeners.add(listener)
-  return () => listeners.delete(listener)
-}
-
-export function getAndroidBluetoothDevice(deviceId: string, name?: string | null): BluetoothDevice {
-  const device = nativeDevices.get(deviceId) ?? new AndroidBluetoothDevice(deviceId, name ?? null)
-  if (name) device.name = name
-  nativeDevices.set(deviceId, device)
-  return device as unknown as BluetoothDevice
-}
-
-export function waitForAndroidDevice(
-  deviceId: string,
-  timeoutMs = 30_000,
-): Promise<BluetoothDevice | null> {
-  ensureListening()
-  const lastSeen = discoveredAt.get(deviceId)
-  if (lastSeen !== undefined && Date.now() - lastSeen <= 5_000) {
-    return Promise.resolve(getAndroidBluetoothDevice(deviceId))
-  }
-  return new Promise((resolve) => {
-    const waiter = () => {
-      clearTimeout(timer)
-      discoveryWaiters.get(deviceId)?.delete(waiter)
-      resolve(getAndroidBluetoothDevice(deviceId))
-    }
-    const timer = window.setTimeout(() => {
-      discoveryWaiters.get(deviceId)?.delete(waiter)
-      resolve(null)
-    }, timeoutMs)
-    const waiters = discoveryWaiters.get(deviceId) ?? new Set<() => void>()
-    waiters.add(waiter)
-    discoveryWaiters.set(deviceId, waiters)
-  })
-}
-
-class AndroidBluetoothDevice extends EventTarget {
+class AndroidDevice extends EventTarget {
+  name: string | null = null
+  watchingAdvertisements = false
+  readonly gatt: AndroidGattServer
+  private readonly chars = new Map<string, AndroidCharacteristic>()
   readonly id: string
-  name: string | null
-  readonly gattServer: AndroidGattServer
-  readonly gatt: BluetoothRemoteGATTServer
-  private readonly characteristics = new Map<string, AndroidBluetoothGattCharacteristic>()
-  private readonly services = new Map<string, AndroidGattService>()
 
-  constructor(id: string, name: string | null) {
+  constructor(id: string) {
     super()
     this.id = id
-    this.name = name
-    this.gattServer = new AndroidGattServer(this)
-    this.gatt = this.gattServer as unknown as BluetoothRemoteGATTServer
+    this.gatt = new AndroidGattServer(this)
   }
 
-  service(uuid: string) {
-    const normalized = normalizeGattUuid(uuid)
-    const service = this.services.get(normalized) ?? new AndroidGattService(this, normalized)
-    this.services.set(normalized, service)
-    return service
+  async watchAdvertisements(options?: { signal?: AbortSignal }) {
+    options?.signal?.addEventListener('abort', () => {
+      this.watchingAdvertisements = false
+      void reconcileScan().catch(() => {})
+    })
+    this.watchingAdvertisements = true
+    await reconcileScan()
   }
 
-  characteristic(serviceUuid: string, characteristicUuid: string) {
-    const key = `${normalizeGattUuid(serviceUuid)}:${normalizeGattUuid(characteristicUuid)}`
-    const characteristic =
-      this.characteristics.get(key) ??
-      new AndroidBluetoothGattCharacteristic(
-        this,
-        normalizeGattUuid(serviceUuid),
-        normalizeGattUuid(characteristicUuid),
-      )
-    this.characteristics.set(key, characteristic)
-    return characteristic
+  advertised(rssi: number, serviceData: unknown) {
+    const map = new Map<string, DataView>()
+    if (serviceData && typeof serviceData === 'object')
+      for (const [uuid, v] of Object.entries(serviceData)) map.set(fullUuid(uuid), view(bytes(v)))
+    this.dispatchEvent(Object.assign(new Event('advertisementreceived'), { device: this, rssi, serviceData: map }))
+  }
+
+  characteristic(service: string, uuid: string) {
+    const key = `${fullUuid(service)}:${fullUuid(uuid)}`
+    const c = this.chars.get(key) ?? new AndroidCharacteristic(this, fullUuid(service), fullUuid(uuid))
+    this.chars.set(key, c)
+    return c
   }
 }
 
 class AndroidGattServer {
   connected = false
-  private readonly device: AndroidBluetoothDevice
-
-  constructor(device: AndroidBluetoothDevice) {
+  readonly device: AndroidDevice
+  constructor(device: AndroidDevice) {
     this.device = device
   }
 
   async connect() {
-    await connectAndroidDevice(this.device.id)
+    await call('connect', { deviceId: this.device.id }, 75_000)
     this.connected = true
-    return this as unknown as BluetoothRemoteGATTServer
+    return this
   }
 
   disconnect() {
-    void disconnectAndroidDevice(this.device.id)
-      .then(() => {
-        this.connected = false
-      })
-      .catch((error: unknown) => console.error('Android Bluetooth disconnect failed.', error))
+    void call('disconnect', { deviceId: this.device.id }).catch(() => {})
   }
 
-  async getPrimaryService(uuid: string) {
-    const exists = await request('hasService', {
-      deviceId: this.device.id,
-      serviceUuid: normalizeGattUuid(uuid),
-    })
-    if (exists !== true) throw new Error(`The connected device does not provide service ${uuid}.`)
-    return this.device.service(uuid) as unknown as BluetoothRemoteGATTService
+  async getPrimaryService(uuid: string | number) {
+    const serviceUuid = fullUuid(uuid)
+    const exists = await call('hasService', { deviceId: this.device.id, serviceUuid })
+    if (exists !== true) throw new Error(`The connected device does not provide service ${serviceUuid}.`)
+    const device = this.device
+    return {
+      uuid: serviceUuid,
+      device,
+      async getCharacteristic(c: string | number) {
+        const ch = device.characteristic(serviceUuid, fullUuid(c))
+        const caps = (await call('getCharacteristicCapabilities', ch.address())) as {
+          writeWithoutResponse?: boolean
+        } | null
+        ch.properties = { writeWithoutResponse: !!caps?.writeWithoutResponse }
+        return ch
+      },
+    }
   }
 }
 
-class AndroidGattService {
-  readonly device: AndroidBluetoothDevice
+class AndroidCharacteristic extends EventTarget {
+  properties = { writeWithoutResponse: false }
+  value: DataView | null = null
+  readonly device: AndroidDevice
+  readonly serviceUuid: string
   readonly uuid: string
 
-  constructor(device: AndroidBluetoothDevice, uuid: string) {
+  constructor(device: AndroidDevice, serviceUuid: string, uuid: string) {
+    super()
     this.device = device
+    this.serviceUuid = serviceUuid
     this.uuid = uuid
   }
 
-  async getCharacteristic(uuid: string) {
-    const characteristicUuid = normalizeGattUuid(uuid)
-    const characteristic = this.device.characteristic(this.uuid, characteristicUuid)
-    const capabilities = await getAndroidCharacteristicCapabilities(this.device.id, {
-      serviceUuid: this.uuid,
-      characteristicUuid,
-    })
-    characteristic.updateCapabilities(capabilities)
-    return characteristic as unknown as BluetoothRemoteGATTCharacteristic
-  }
-}
-
-class AndroidBluetoothGattCharacteristic extends EventTarget {
-  readonly service: BluetoothRemoteGATTService
-  readonly uuid: string
-  properties = { writeWithoutResponse: false }
-  value: DataView | null = null
-  private readonly device: AndroidBluetoothDevice
-
-  constructor(
-    device: AndroidBluetoothDevice,
-    serviceUuid: string,
-    characteristicUuid: string,
-  ) {
-    super()
-    this.device = device
-    this.service = device.service(serviceUuid) as unknown as BluetoothRemoteGATTService
-    this.uuid = characteristicUuid
+  address() {
+    return { deviceId: this.device.id, serviceUuid: this.serviceUuid, characteristicUuid: this.uuid }
   }
 
   async readValue() {
-    const bytes = await readAndroidCharacteristic(this.device.id, {
-      serviceUuid: this.service.uuid,
-      characteristicUuid: this.uuid,
-    })
-    this.value = dataView(bytes)
+    this.value = view(bytes(await call('read', this.address())))
     return this.value
   }
 
-  async writeValueWithResponse(value: BufferSource) {
-    await writeAndroidCharacteristic(
-      this.device.id,
-      { serviceUuid: this.service.uuid, characteristicUuid: this.uuid },
-      bytesFromBuffer(value),
-      'WITH_RESPONSE',
-    )
+  private async write(value: BufferSource, mode: 'WITH_RESPONSE' | 'WITHOUT_RESPONSE') {
+    const b =
+      value instanceof ArrayBuffer
+        ? new Uint8Array(value)
+        : new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+    await call('write', { ...this.address(), value: Array.from(b), mode })
   }
 
-  async writeValueWithoutResponse(value: BufferSource) {
-    await writeAndroidCharacteristic(
-      this.device.id,
-      { serviceUuid: this.service.uuid, characteristicUuid: this.uuid },
-      bytesFromBuffer(value),
-      'WITHOUT_RESPONSE',
-    )
+  writeValueWithResponse(value: BufferSource) {
+    return this.write(value, 'WITH_RESPONSE')
+  }
+
+  writeValueWithoutResponse(value: BufferSource) {
+    return this.write(value, 'WITHOUT_RESPONSE')
   }
 
   async startNotifications() {
-    await setAndroidNotifications(
-      this.device.id,
-      { serviceUuid: this.service.uuid, characteristicUuid: this.uuid },
-      true,
-    )
-    return this as unknown as BluetoothRemoteGATTCharacteristic
+    await call('setNotifications', { ...this.address(), enabled: true }, 300_000)
+    return this
   }
 
   async stopNotifications() {
-    await setAndroidNotifications(
-      this.device.id,
-      { serviceUuid: this.service.uuid, characteristicUuid: this.uuid },
-      false,
-    )
-    return this as unknown as BluetoothRemoteGATTCharacteristic
-  }
-
-  updateCapabilities(capabilities: AndroidCharacteristicCapabilities) {
-    this.properties = { writeWithoutResponse: capabilities.writeWithoutResponse }
+    await call('setNotifications', { ...this.address(), enabled: false })
+    return this
   }
 
   receive(value: number[]) {
-    this.value = dataView(Uint8Array.from(value))
+    this.value = view(value)
     this.dispatchEvent(new Event('characteristicvaluechanged'))
   }
 }
 
-function dataView(bytes: Uint8Array) {
-  const copy = bytes.slice()
-  return new DataView(copy.buffer)
+function bytes(v: unknown): number[] {
+  if (!Array.isArray(v) || !v.every((x) => Number.isInteger(x) && x >= 0 && x <= 255))
+    throw new Error('Android returned an invalid Bluetooth value.')
+  return v as number[]
 }
 
-function bytesFromBuffer(value: BufferSource) {
-  if (value instanceof ArrayBuffer) return new Uint8Array(value.slice(0))
-  if (ArrayBuffer.isView(value)) {
-    return new Uint8Array(value.buffer, value.byteOffset, value.byteLength).slice()
-  }
-  throw new Error('Unsupported Bluetooth write buffer.')
+function view(b: ArrayLike<number>) {
+  return new DataView(Uint8Array.from(b).buffer)
 }
 
-function normalizeGattUuid(uuid: string) {
-  const normalized = uuid.toLowerCase()
-  if (/^[0-9a-f]{4}$/.test(normalized)) {
-    return `0000${normalized}-0000-1000-8000-00805f9b34fb`
-  }
-  return normalized
+/** Web Bluetooth's own canonical form: lower-case, and a 16-bit alias widened onto the base UUID. */
+function fullUuid(u: string | number): string {
+  if (typeof u === 'number') return `0000${u.toString(16).padStart(4, '0')}${BASE_UUID_TAIL}`
+  const s = u.toLowerCase()
+  return /^[\da-f]{4}$/.test(s) ? `0000${s}${BASE_UUID_TAIL}` : s
+}
+
+// ------------------------------------------------------------------------------------------------
+
+/** Install the stand-in. Called once, before anything reads `navigator.bluetooth`. */
+export function installAndroidBluetooth() {
+  if (!IS_ANDROID_APP) return
+  window.addEventListener('thermostat-native-message', onNativeMessage)
+  // The app stops the native scan when it goes to the background (MainActivity.onStop) and fires
+  // `focus` when it comes back, so the scan is put back to what is wanted then.
+  window.addEventListener('focus', () => {
+    scanning = false
+    void reconcileScan().catch(() => {})
+  })
+  const g = globalThis as Record<string, unknown>
+  Object.defineProperty(navigator, 'bluetooth', {
+    configurable: true,
+    value: {
+      requestDevice,
+      getDevices: async () => grants().map((id) => deviceFor(id) as unknown as BluetoothDevice),
+    },
+  })
+  g.BluetoothDevice = AndroidDevice
+  g.BluetoothUUID = { getService: fullUuid, getCharacteristic: fullUuid }
 }

@@ -3,7 +3,6 @@ import { Download } from 'lucide-react'
 import { useState } from 'react'
 
 import { RUNNING_INSTALLED, installOfferAtom } from '@/state/install'
-import { hasAndroidBluetoothBridge } from '@/device/androidBluetooth'
 
 import { Sheet } from './Sheet'
 import { Button } from './ui/button'
@@ -35,7 +34,7 @@ export function InstallHint() {
   const setOffer = useSetAtom(installOfferAtom)
   const [how, setHow] = useState(false)
 
-  if (RUNNING_INSTALLED || hasAndroidBluetoothBridge()) return null
+  if (RUNNING_INSTALLED) return null
 
   return (
     <>

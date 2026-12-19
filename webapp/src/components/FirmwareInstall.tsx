@@ -31,7 +31,6 @@ import {
   flashRadio,
   flashThermostat,
   fwVersionAtom,
-  IS_ANDROID_APP,
   prepareForFlash,
   request,
 } from '@/device/link'
@@ -194,22 +193,6 @@ type Run = {
 }
 
 export function FirmwareInstall() {
-  if (IS_ANDROID_APP) {
-    return (
-      <Alert variant="warn">
-        <AlertTriangle className="size-4" />
-        <AlertDescription>
-          Firmware updates are disabled in the Android app until the update process has been tested
-          on Android hardware.
-        </AlertDescription>
-      </Alert>
-    )
-  }
-
-  return <FirmwareInstallAvailable />
-}
-
-function FirmwareInstallAvailable() {
   const fw = useAtomValue(fwVersionAtom)
   const chip = useAtomValue(chipVersionAtom)
   const [releases, setReleases] = useState<Release[] | null>(null)

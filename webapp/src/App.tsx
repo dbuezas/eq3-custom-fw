@@ -14,15 +14,16 @@ import { Display } from '@/sections/Display'
 import { Install } from '@/sections/Install'
 import { Settings } from '@/sections/Settings'
 import { Status } from '@/sections/Status'
-import { IS_ANDROID_APP } from '@/device/link'
+import { AndroidChooser } from '@/components/AndroidChooser'
+import { IS_ANDROID_APP } from '@/device/androidBluetooth'
 import { useLinkBridge } from '@/device/useLink'
 import { useRouteLink } from '@/device/useRouteLink'
 import { TEST_MODE } from '@/device/testMode'
 import { aboutAtom, openDeviceAtom, sectionAtom, unsavedAtom } from '@/state/atoms'
 
 /**
- * THE SHELL, AND THE ONLY PLACE THE APP'S SHAPE IS DECIDED — the list, an Android-only About screen,
- * then four tabs `[owner]`.
+ * THE SHELL, AND THE ONLY PLACE THE APP'S SHAPE IS DECIDED — a list, then four tabs `[owner]`.
+ * (The Android app adds an About screen, reached from the list.)
  *
  * **THE SAVED-THERMOSTAT LIST IS THE FRONT DOOR, and it covers everything until a thermostat is
  * picked** `[owner]`. Not a tab and not a menu behind the device name: the app opens on the list,
@@ -36,8 +37,8 @@ import { aboutAtom, openDeviceAtom, sectionAtom, unsavedAtom } from '@/state/ato
  * so the rows are names with no readings until a connection hands the page a device — see
  * `device/link.ts`, `REOPEN_HINT`, which is what the list says instead of showing blanks.
  *
- * Apart from About, which is only app attribution, everything else is a detail inside one of the
- * four, so a feature's home is settled here rather than argued per feature:
+ * Everything else is a detail inside one of the four, so a feature's home is settled here rather
+ * than argued per feature:
  *
  * - **Status** — everyday use: what the room is, what it is asked to be, boost, the child lock, the
  *   window, and playing a sound to find which radiator this is. The readings come from the
@@ -66,6 +67,8 @@ export default function App() {
           `device/testMode.ts`. */}
       {TEST_MODE && <TestBanner />}
       <Screens />
+      {/* The Android app's stand-in for Chrome's device chooser; nothing unless one is open. */}
+      <AndroidChooser />
     </>
   )
 }

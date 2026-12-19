@@ -104,11 +104,6 @@ import {
   type Match,
   type Reply,
 } from './protocol'
-import {
-  chooseAndroidDevice,
-  hasAndroidBluetoothBridge,
-  waitForAndroidDevice,
-} from './androidBluetooth'
 
 /** How long one attempt waits for its reply before trying again. */
 const REPLY_TIMEOUT_MS = 1500
@@ -978,7 +973,7 @@ export function send(bytes: number[], on: Link | null = active()): Promise<void>
 }
 
 /**
- * Ask the platform for a device and connect.
+ * Ask the browser for a device and connect.
  *
  * IT MUST BE CALLED FROM A REAL USER GESTURE, and no amount of arranging around it will help:
  * `requestDevice()` opens Chrome's own chooser and the browser refuses it otherwise. The
@@ -999,22 +994,6 @@ export async function connect(): Promise<string | null> {
     const id = jotai.get(activeIdAtom)
     if (id) openTestDevice(id)
     return id
-  }
-  if (hasAndroidBluetoothBridge()) {
-    const candidate = await chooseAndroidDevice({
-      nameFilters: [
-        ...ADV_NAME_STOCK.map((exactName) => ({ exactName })),
-        { namePrefix: ADV_NAME_PREFIX },
-      ],
-      serviceDataUuids: [
-        SVC,
-        `0000${BTHOME_SVC.toString(16).padStart(4, '0')}-0000-1000-8000-00805f9b34fb`,
-        OTA_SVC,
-      ],
-    })
-    const connected = await connectTo(candidate.id)
-    if (!connected) throw new Error('The selected thermostat could not be connected.')
-    return candidate.id
   }
   if (!navigator.bluetooth) {
     throw new Error(
@@ -1107,14 +1086,13 @@ export async function grantedDevices(): Promise<BluetoothDevice[]> {
 export const HAS_GET_DEVICES = !!navigator.bluetooth?.getDevices
 
 /**
- * Whether the app has a Bluetooth transport — Web Bluetooth in a browser, or the native bridge on
- * Android.
+ * Whether this page has Web Bluetooth AT ALL — the first thing to check when a button does nothing.
  *
- * Web Bluetooth is absent, with no error of its own, on a non-secure page or an unsupported
- * browser. Android supplies the bridge separately.
+ * It is absent, with no error of any kind, on any page that is not a secure context: plain http on
+ * a LAN address, or a browser that does not implement it. Everything else in this file is a
+ * question you can only ask once this is true.
  */
-export const IS_ANDROID_APP = hasAndroidBluetoothBridge()
-export const HAS_BLUETOOTH = !!navigator.bluetooth || IS_ANDROID_APP
+export const HAS_BLUETOOTH = !!navigator.bluetooth
 
 /**
  * How many devices this origin can actually reopen — null until asked.
@@ -1253,7 +1231,7 @@ export function connectTo(deviceId: string): Promise<boolean> {
   const already = opening.get(deviceId)
   if (already) return already.p
   const stop = { asked: false }
-  const p = (IS_ANDROID_APP ? openAndroidLink(deviceId, stop) : openLink(deviceId, stop)).finally(() => {
+  const p = openLink(deviceId, stop).finally(() => {
     if (opening.get(deviceId)?.p === p) opening.delete(deviceId)
   })
   opening.set(deviceId, { p, stop })
@@ -1404,37 +1382,6 @@ async function openLink(id: string, stop: { asked: boolean }): Promise<boolean> 
   }
   setState({ id, device: null }, 'disconnected')
   return false
-}
-
-async function openAndroidLink(id: string, stop: { asked: boolean }): Promise<boolean> {
-  const until = Date.now() + OPEN_MS
-  const name = () => registry.byDeviceId(id)?.name ?? 'that thermostat'
-  setState({ id, device: null }, 'waiting')
-
-  let device: BluetoothDevice | null = null
-  while (!stop.asked && Date.now() < until) {
-    device = await waitForAndroidDevice(id, Math.min(1500, until - Date.now()))
-    if (device) break
-  }
-  if (!device) {
-    setState({ id, device: null }, 'disconnected')
-    if (!stop.asked) log(`${name()}: no Bluetooth announcement was received — move closer and try again`)
-    return false
-  }
-  if (stop.asked) {
-    setState({ id, device }, 'disconnected')
-    return false
-  }
-
-  setState({ id, device }, 'connecting')
-  try {
-    await open(device)
-    return true
-  } catch (error) {
-    setState({ id, device }, 'disconnected')
-    log(`${name()}: could not open it — ${why(error)}`)
-    return false
-  }
 }
 
 async function open(d: BluetoothDevice) {
@@ -2286,9 +2233,6 @@ export async function provokePairing(): Promise<boolean> {
  * say so and offer to try again rather than starting a transfer that cannot finish.
  */
 export async function prepareForFlash(): Promise<{ paired: boolean; radioReady: boolean }> {
-  const unavailable = firmwareUpdateUnavailable()
-  if (unavailable) throw unavailable
-
   // Captured here rather than read again inside the queued closure: by the time that runs the link
   // may have been torn down by a disconnect, and this is the server the caller asked about.
   const l = active()
@@ -2704,9 +2648,6 @@ async function otaControl(
  * from the thermostat's side only; the radio the connection actually terminates on is untouched.
  */
 export function flashThermostat(payload: Uint8Array, onProgress: FlashProgress): Promise<void> {
-  const unavailable = firmwareUpdateUnavailable()
-  if (unavailable) return Promise.reject(unavailable)
-
   const l = active()
   if (!l) return Promise.reject(new Error('not connected'))
   // THE LOCK IS TAKEN ONCE, FOR THE WHOLE TRANSFER — the `W14` header and `Io` say why.
@@ -2823,9 +2764,6 @@ export function flashThermostat(payload: Uint8Array, onProgress: FlashProgress):
  * sentence for it. What settles it is reading the version back afterwards, on a new connection.
  */
 export function flashRadio(image: Uint8Array, onProgress: FlashProgress): Promise<void> {
-  const unavailable = firmwareUpdateUnavailable()
-  if (unavailable) return Promise.reject(unavailable)
-
   const l = active()
   if (!l) return Promise.reject(new Error('not connected'))
   return withLink(l, async (io) => {
@@ -2873,12 +2811,6 @@ export function flashRadio(image: Uint8Array, onProgress: FlashProgress): Promis
       }
     }
   })
-}
-
-function firmwareUpdateUnavailable(): Error | null {
-  return IS_ANDROID_APP
-    ? new Error('Firmware updates are disabled in the Android app until tested on Android hardware.')
-    : null
 }
 
 /** The radio's OTA status byte, into the same inbox the thermostat driver reads. */

@@ -14,10 +14,12 @@ and available on `PATH`.
 
 Before the first Android build, install the web app dependencies once:
 
-```powershell
+```sh
 cd webapp
-npm install --no-package-lock
+bun install --frozen-lockfile
 ```
+
+(`bun.lock` is the web app's lockfile, so this installs the same tree the web app is tested with.)
 
 Then open this `androidapp` directory in Android Studio, let Gradle sync, and run the `app`
 configuration on an emulator or Android device. To build from PowerShell instead:
@@ -54,14 +56,14 @@ permission is required. Backups contain thermostat keys and PINs, so store expor
 
 ## Bluetooth boundary
 
-The React UI calls Android through a typed request/event bridge hosted by the app's local WebView.
-`BluetoothJavascriptBridge` delegates to `AndroidBluetoothTransport`; the React code continues to
-own the thermostat protocol, parsing, encryption, and command queue. The native transport handles
-BLE scanning, GATT connection and service discovery, reads, writes, and notifications.
+The web app runs unchanged. `webapp/src/device/androidBluetooth.ts` turns the request/event bridge
+(`BluetoothJavascriptBridge`, delegating to `AndroidBluetoothTransport`) into the slice of the Web
+Bluetooth API the web app calls, so the same code paths run in Chrome and here, firmware updates
+included; `androidFiles.ts` does the same for the export download and the import file picker. The
+web app keeps the thermostat protocol, parsing, encryption and command queue. The native transport
+handles BLE scanning, GATT connection and service discovery, reads, writes, and notifications, one
+operation at a time per device.
 
-Firmware updates are intentionally disabled in the Android app until the update process has been
-verified on Android hardware. They remain available in the web app.
-
-The WebView loads only bundled app content through `WebViewAssetLoader`; external navigation is
-blocked because the JavaScript bridge must not be exposed to remote pages. `StubBluetoothTransport`
+The WebView loads only bundled app content through `WebViewAssetLoader`; a link to anywhere else
+opens in the system browser, because the JavaScript bridge must not be exposed to remote pages. `StubBluetoothTransport`
 remains available for development, but the activity uses the Android transport.

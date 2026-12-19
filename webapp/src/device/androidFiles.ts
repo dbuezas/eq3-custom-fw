@@ -1,98 +1,88 @@
-type AndroidFileReply = {
-  type: 'response'
-  id: string
-  ok: boolean
-  result?: unknown
-  error?: { message?: string }
-}
+/**
+ * FILE DOWNLOADS AND UPLOADS, PROVIDED BY THE ANDROID APP — the same trick as `androidBluetooth.ts`.
+ *
+ * A WebView neither downloads a `blob:` link nor opens a picker for `<input type="file">`. The
+ * Android app offers both through a bridge (`window.ThermostatFiles`,
+ * `androidapp/.../AndroidFileJavascriptBridge.kt`), and `installAndroidFiles` routes the two
+ * browser gestures the app already makes to it, so the code that exports and imports the list stays
+ * the browser code:
+ *
+ * - `a.click()` on a link with `download` and a `blob:` address → Android's "save as" dialog.
+ *   The blob is remembered when its URL is created, because the caller revokes the URL as soon as
+ *   `click()` returns.
+ * - `input.click()` on `<input type="file">` → Android's file picker; the chosen file is handed to
+ *   the input as if the browser had, and a `change` event is fired.
+ */
+import { IS_ANDROID_APP } from './androidBluetooth'
 
 declare global {
   interface Window {
-    ThermostatFiles?: {
-      postMessage: (message: string) => void
-    }
+    ThermostatFiles?: { postMessage: (message: string) => void }
   }
 }
 
-const pending = new Map<
-  string,
-  { resolve: (value: unknown) => void; reject: (error: Error) => void }
->()
-let listening = false
+type Reply = { type: 'response'; id: string; ok: boolean; result?: unknown; error?: { message?: string } }
+
+const pending = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void }>()
 let sequence = 0
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null
-}
-
-function receiveMessage(event: Event) {
-  if (!(event instanceof CustomEvent) || !isRecord(event.detail)) return
-  const message = event.detail
-  if (message.type !== 'response' || typeof message.id !== 'string' || typeof message.ok !== 'boolean') {
-    return
-  }
-
-  const waiter = pending.get(message.id)
-  if (!waiter) return
-  pending.delete(message.id)
-  const reply = message as AndroidFileReply
-  if (reply.ok) {
-    waiter.resolve(reply.result)
-  } else {
-    waiter.reject(new Error(reply.error?.message || 'Android file operation failed.'))
-  }
-}
-
-function request(method: 'openImport' | 'saveExport', params: object): Promise<unknown> {
-  const bridge = window.ThermostatFiles
-  if (!bridge) return Promise.reject(new Error('The Android file bridge is unavailable.'))
-  ensureListening()
-
-  const id = `web-file-${Date.now()}-${++sequence}`
-  return new Promise<unknown>((resolve, reject) => {
-    const timer = window.setTimeout(() => {
-      pending.delete(id)
-      reject(new Error('Android did not answer the file request.'))
-    }, 120_000)
-
-    pending.set(id, {
-      resolve: (value) => {
-        window.clearTimeout(timer)
-        resolve(value)
-      },
-      reject: (error) => {
-        window.clearTimeout(timer)
-        reject(error)
-      },
-    })
-
-    try {
-      bridge.postMessage(JSON.stringify({ id, method, params }))
-    } catch (error) {
-      pending.delete(id)
-      window.clearTimeout(timer)
-      reject(error instanceof Error ? error : new Error(String(error)))
-    }
+function call(method: 'openImport' | 'saveExport', params: object): Promise<unknown> {
+  const id = `web-file-${++sequence}`
+  return new Promise((resolve, reject) => {
+    pending.set(id, { resolve, reject })
+    window.ThermostatFiles!.postMessage(JSON.stringify({ id, method, params }))
   })
 }
 
-function ensureListening() {
-  if (!listening && typeof window !== 'undefined') {
-    window.addEventListener('thermostat-file-message', receiveMessage)
-    listening = true
+function onReply(e: Event) {
+  const m = (e as CustomEvent).detail as Reply | undefined
+  const w = m?.type === 'response' ? pending.get(m.id) : undefined
+  if (!m || !w) return
+  pending.delete(m.id)
+  if (m.ok) w.resolve(m.result)
+  else w.reject(new Error(m.error?.message || 'Android file operation failed.'))
+}
+
+export function installAndroidFiles() {
+  if (!IS_ANDROID_APP || !window.ThermostatFiles) return
+  window.addEventListener('thermostat-file-message', onReply)
+
+  const blobs = new Map<string, Blob>()
+  const createObjectURL = URL.createObjectURL.bind(URL)
+  URL.createObjectURL = (obj: Blob | MediaSource) => {
+    const url = createObjectURL(obj)
+    if (obj instanceof Blob) blobs.set(url, obj)
+    return url
   }
-}
+  const revokeObjectURL = URL.revokeObjectURL.bind(URL)
+  URL.revokeObjectURL = (url: string) => {
+    revokeObjectURL(url)
+    // Kept a moment longer than the URL: the save below reads the blob asynchronously.
+    setTimeout(() => blobs.delete(url), 60_000)
+  }
 
-export async function openAndroidImportFile(): Promise<string | null> {
-  const result = await request('openImport', {})
-  if (result === null) return null
-  if (typeof result !== 'string') throw new Error('Android returned an invalid file.')
-  return result
-}
+  const anchorClick = HTMLAnchorElement.prototype.click
+  HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) {
+    const blob = this.download ? blobs.get(this.href) : undefined
+    if (!blob) return anchorClick.call(this)
+    void blob
+      .text()
+      .then((contents) => call('saveExport', { contents }))
+      .catch((e: unknown) => console.error('Android could not save the file.', e))
+  }
 
-export async function saveAndroidExportFile(contents: string): Promise<boolean> {
-  const result = await request('saveExport', { contents })
-  if (result === null) return false
-  if (result !== true) throw new Error('Android did not confirm the file was saved.')
-  return true
+  const inputClick = HTMLInputElement.prototype.click
+  HTMLInputElement.prototype.click = function (this: HTMLInputElement) {
+    if (this.type !== 'file') return inputClick.call(this)
+    void call('openImport', {}).then(
+      (contents) => {
+        if (typeof contents !== 'string') return // the picker was dismissed
+        const files = new DataTransfer()
+        files.items.add(new File([contents], 'thermostats.json', { type: 'application/json' }))
+        this.files = files.files
+        this.dispatchEvent(new Event('change', { bubbles: true }))
+      },
+      (e: unknown) => console.error('Android could not open the file.', e),
+    )
+  }
 }

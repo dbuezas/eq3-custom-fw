@@ -1,0 +1,50 @@
+# Build the Android app (`androidapp/`) on every push to any branch and on pull requests from forks,
+# and keep the APK as a
+# download on the run's page. The app bundles the web app, so this also proves the web app builds the
+# way the APK needs it (`npm run build:android`, which Gradle's preBuild runs).
+#
+# A DEBUG BUILD: it is signed with the runner's throwaway debug key, so each run's APK installs over
+# the previous one only on a phone that has not had an APK from another machine. Release signing is
+# not set up.
+name: Android app
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # Same pin and same install as pages.yml, so the web app inside the APK is the tested tree.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - name: Install web app dependencies
+        working-directory: webapp
+        run: bun install --frozen-lockfile
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+
+      # The runner image ships an Android SDK; this adds the one platform the app compiles against.
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platforms;android-34 build-tools;34.0.0
+
+      - name: Build
+        working-directory: androidapp
+        run: ./gradlew --no-daemon assembleDebug
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: eq3-android-debug-apk
+          path: androidapp/app/build/outputs/apk/debug/app-debug.apk
