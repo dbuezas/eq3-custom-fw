@@ -21,7 +21,8 @@ import { HintCard } from '@/components/HintCard'
 import { InstallHint } from '@/components/InstallHint'
 import { ENABLE_HINT, SUPPORTED, resetDevice } from '@/device/advert'
 import { KEY_CHARS, cleanKey, spellsClear } from '@/device/access'
-import { IS_ANDROID_APP } from '@/device/androidBluetooth'
+import { handleForImportedMac } from '@/device/androidBluetooth'
+import { IS_ANDROID_APP } from '@/device/nativeBridge'
 import {
   REOPEN_HINT,
   connect,
@@ -250,7 +251,7 @@ export function DeviceList() {
 
   const importFile = async (f: File) => {
     try {
-      const n = registry.importJson(await f.text())
+      const n = registry.importJson(await f.text(), handleForImportedMac)
       log(`imported ${counted(n.devices, n.presets)}`)
     } catch (e) {
       log(`that file could not be read: ${e instanceof Error ? e.message : String(e)}`)

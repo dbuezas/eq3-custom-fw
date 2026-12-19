@@ -34,7 +34,7 @@
  */
 import { atom, getDefaultStore } from 'jotai'
 
-import { IS_ANDROID_APP } from '@/device/androidBluetooth'
+import { IS_ANDROID_APP } from '@/device/nativeBridge'
 
 /** What Chrome hands us. It is not in the DOM types, and only `prompt` is used. */
 export type InstallEvent = Event & {

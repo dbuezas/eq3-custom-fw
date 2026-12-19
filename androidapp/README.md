@@ -1,69 +1,54 @@
 # Android app
 
-This is the Android host for the eQ-3 thermostat React app. The UI is built from `webapp/` and
-packaged as local WebView assets, so it remains available offline.
+The web app (`webapp/`) in a WebView, with Android's own Bluetooth behind it. The UI is bundled as
+local assets, so it works offline.
 
 The launcher icon reuses the web app's thermostat dial artwork with a warm red-orange dial to
 distinguish the Android app.
 
-## Open and run
+## Build
 
-The Android build compiles the React app from `webapp/` and stages the output as local WebView
-assets automatically. You do not need to run a separate React build. Node.js/npm must be installed
-and available on `PATH`.
-
-Before the first Android build, install the web app dependencies once:
+Needs JDK 17, Android SDK Platform 34 and [bun](https://bun.sh) on `PATH`. Install the web app's
+dependencies once:
 
 ```sh
 cd webapp
 bun install --frozen-lockfile
 ```
 
-(`bun.lock` is the web app's lockfile, so this installs the same tree the web app is tested with.)
+Then open `androidapp/` in Android Studio and run the `app` configuration, or:
 
-Then open this `androidapp` directory in Android Studio, let Gradle sync, and run the `app`
-configuration on an emulator or Android device. To build from PowerShell instead:
-
-```powershell
+```sh
 cd androidapp
-.\gradlew.bat assembleDebug
+./gradlew assembleDebug    # .\gradlew.bat on Windows
 ```
 
-Gradle's `preBuild` task runs `npm run build:android`, which builds the React source and copies the
-result into the Android app's assets. Install the web dependencies again only if they are missing
-or the web app's dependencies have changed. The project requires JDK 17 and Android SDK Platform
-34. It targets Android 14 (API 34) and supports Android 6.0 (API 23) and later.
+Gradle's `preBuild` runs `bun run build:android`, which builds the web app straight into
+`app/src/main/assets/` (so the Pages build in `webapp/dist` is never touched). The app targets
+Android 14 (API 34) and runs on Android 6.0 (API 23) and later. CI builds the APK on every push to
+`main` and `next` and on every pull request (`.github/workflows/android.yml`).
 
-## BLE permissions and scanning
+## How it fits together
 
-The app requests the permissions when it first starts scanning. Android 12 and later use the
-Nearby devices permissions for BLE scanning and connections. Android 6 through 11 require runtime
-Location permission for BLE scans, and Android also requires Location services to be enabled on
-those versions; the app does not use scan results to determine location.
+**The web app runs unchanged.** `webapp/src/device/androidBluetooth.ts` turns Android's Bluetooth
+into the slice of Web Bluetooth the web app calls, so the same code runs in Chrome and here,
+firmware updates included; `androidFiles.ts` does the same for the export download and the import
+file picker. A feature that needs Android adds to those stand-ins; it never asks which platform it
+is on.
 
-While the activity is visible, Android continuously scans for eQ-3 advertisements. The native
-transport forwards BTHome service data to the React app, which decodes and displays readings
-without opening a GATT connection. Scanning pauses while the app is in the background and resumes
-when it returns to the foreground. The **Add** action shows nearby matching devices; choosing one
-opens a GATT connection. Saved rows can reconnect using an opaque, stable handle; the Bluetooth
-address itself is not sent to JavaScript.
+**One channel between the two halves**: `NativeBridge.kt` and `webapp/src/device/nativeBridge.ts`.
+Behind it, `Bluetooth.kt` (scanning, connections, GATT) and `Files.kt` (the document picker) run on
+the main thread only.
 
-## Import and export
+**A thermostat's id is its Bluetooth address**, so a saved or imported thermostat connects without
+being picked again.
 
-The Android **Import** and **Export** buttons use the system document picker. Choose a JSON backup
-to merge on import, or choose where to save `thermostats.json` on export. No broad storage
-permission is required. Backups contain thermostat keys and PINs, so store exported files securely.
+**Scanning** runs while the app is in the foreground and something needs it: a watched thermostat
+or the open chooser. It pauses while a connection is being set up. Android 12 and later ask for the
+Nearby devices permission; Android 6 to 11 ask for Location instead, and need Location turned on.
 
-## Bluetooth boundary
+**Import and export** use the system document picker; no storage permission is needed. Backups
+contain thermostat keys and PINs, so keep exported files safe.
 
-The web app runs unchanged. `webapp/src/device/androidBluetooth.ts` turns the request/event bridge
-(`BluetoothJavascriptBridge`, delegating to `AndroidBluetoothTransport`) into the slice of the Web
-Bluetooth API the web app calls, so the same code paths run in Chrome and here, firmware updates
-included; `androidFiles.ts` does the same for the export download and the import file picker. The
-web app keeps the thermostat protocol, parsing, encryption and command queue. The native transport
-handles BLE scanning, GATT connection and service discovery, reads, writes, and notifications, one
-operation at a time per device.
-
-The WebView loads only bundled app content through `WebViewAssetLoader`; a link to anywhere else
-opens in the system browser, because the JavaScript bridge must not be exposed to remote pages. `StubBluetoothTransport`
-remains available for development, but the activity uses the Android transport.
+The WebView loads only the bundled app (`WebViewAssetLoader`); any other link opens in the system
+browser, so the bridge is never exposed to a remote page.

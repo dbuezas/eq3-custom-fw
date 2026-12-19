@@ -38,7 +38,6 @@ val buildReactAssets by tasks.registering(Exec::class) {
     workingDir = webAppDirectory
     inputs.dir(webAppDirectory.resolve("src"))
     inputs.dir(webAppDirectory.resolve("public"))
-    inputs.dir(webAppDirectory.resolve("tools"))
     inputs.files(
         webAppDirectory.resolve("index.html"),
         webAppDirectory.resolve("package.json"),
@@ -49,11 +48,7 @@ val buildReactAssets by tasks.registering(Exec::class) {
         webAppDirectory.resolve("tsconfig.node.json"),
     ).withPathSensitivity(PathSensitivity.RELATIVE)
     outputs.dir(layout.projectDirectory.dir("src/main/assets"))
-    if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) {
-        commandLine("cmd", "/c", "npm run build:android")
-    } else {
-        commandLine("npm", "run", "build:android")
-    }
+    commandLine("bun", "run", "build:android")
 }
 
 tasks.named("preBuild").configure {

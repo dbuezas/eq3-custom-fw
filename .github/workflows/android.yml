@@ -1,7 +1,6 @@
-# Build the Android app (`androidapp/`) on every push to any branch and on pull requests from forks,
-# and keep the APK as a
-# download on the run's page. The app bundles the web app, so this also proves the web app builds the
-# way the APK needs it (`npm run build:android`, which Gradle's preBuild runs).
+# Build the Android app (`androidapp/`) on every push to main and next and on every pull request, and
+# keep the APK as a download on the run's page. The app bundles the web app, so this also proves the
+# web app builds the way the APK needs it (`bun run build:android`, which Gradle's preBuild runs).
 #
 # A DEBUG BUILD: it is signed with the runner's throwaway debug key, so each run's APK installs over
 # the previous one only on a phone that has not had an APK from another machine. Release signing is
@@ -10,6 +9,7 @@ name: Android app
 
 on:
   push:
+    branches: [main, next]
   pull_request:
   workflow_dispatch:
 
