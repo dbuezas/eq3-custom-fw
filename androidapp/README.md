@@ -25,8 +25,8 @@ cd androidapp
 
 Gradle's `preBuild` runs `bun run build:android`, which builds the web app straight into
 `app/src/main/assets/` (so the Pages build in `webapp/dist` is never touched). The app targets
-Android 14 (API 34) and runs on Android 6.0 (API 23) and later. CI builds the APK on every push to
-`main` and `next` and on every pull request (`.github/workflows/android.yml`).
+Android 14 (API 34) and installs from Android 6.0 (API 23), but the web app needs a current Android
+System WebView, which an old phone may not get. CI builds the APK (`.github/workflows/android.yml`).
 
 ## How it fits together
 

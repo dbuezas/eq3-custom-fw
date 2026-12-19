@@ -41,6 +41,7 @@ val buildReactAssets by tasks.registering(Exec::class) {
     inputs.files(
         webAppDirectory.resolve("index.html"),
         webAppDirectory.resolve("package.json"),
+        webAppDirectory.resolve(".oxlintrc.json"),
         webAppDirectory.resolve("bun.lock"),
         webAppDirectory.resolve("vite.config.ts"),
         webAppDirectory.resolve("tsconfig.json"),

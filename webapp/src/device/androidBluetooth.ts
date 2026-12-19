@@ -8,9 +8,11 @@
  * `advertisementreceived` event, the GATT server, service and characteristic, and
  * `BluetoothUUID.getService` — and nothing more.
  *
- * **EXTEND THE STAND-IN, NEVER BRANCH ON THE PLATFORM.** `link.ts`, `advert.ts` and every view call
- * Web Bluetooth exactly as they do in Chrome, so a feature added later works on Android without
- * anybody remembering that Android exists. Where Android has no equivalent of something Chrome draws
+ * **BLUETOOTH CODE NEVER ASKS WHICH PLATFORM IT IS ON: EXTEND THE STAND-IN INSTEAD.** `link.ts`,
+ * `advert.ts` and every view call Web Bluetooth exactly as they do in Chrome, so a Bluetooth feature
+ * added later works on Android without anybody remembering that Android exists. (`IS_ANDROID_APP`
+ * is for what is about the app itself: its About screen, and not offering to install the page.)
+ * Where Android has no equivalent of something Chrome draws
  * itself — the device chooser — this module keeps the state (`chooserAtom`) and
  * `components/AndroidChooser.tsx` draws it.
  *
@@ -27,8 +29,8 @@
  *   changes, once per task. `advert.ts` re-arms a watch by aborting and re-watching in one tick, and
  *   that must not reach Android as a stop and a start: it throttles an app that starts scans often.
  * - **GATT.** One request per call. The native side runs one operation at a time per device, and
- *   `link.ts`'s `request()` queue still sits in front of it, so the one-write-in-flight rule
- *   (`webapp/README.md`) holds unchanged.
+ *   `link.ts`'s `request()` queue still sits in front of it, so one write is in flight at a
+ *   time, as in Chrome.
  */
 import { atom, getDefaultStore } from 'jotai'
 
@@ -37,7 +39,7 @@ import { IS_ANDROID_APP, call, onEvent } from './nativeBridge'
 type Filter = { name?: string; namePrefix?: string }
 
 /** A device the open chooser has heard. */
-export type ChooserCandidate = { id: string; name: string | null; rssi: number }
+type ChooserCandidate = { id: string; name: string | null; rssi: number }
 
 /** The open chooser: what the caller asked for, what has been heard, and how to answer. Null when closed. */
 export const chooserAtom = atom<{
@@ -56,23 +58,34 @@ const BASE_UUID_TAIL = '-0000-1000-8000-00805f9b34fb'
 // ------------------------------------------------------------------------------------------------
 
 let sent = ''
-let queued = false
+let lastSync: Promise<void> = Promise.resolve()
+let queued: Promise<void> | null = null
 
-function syncScan() {
-  if (queued) return
-  queued = true
-  queueMicrotask(() => {
-    queued = false
+/**
+ * Tell Android what is wanted now, once per task. Resolves when Android has applied it, and rejects
+ * when it cannot scan (no permission, Bluetooth off) — which is what `watchAdvertisements` and the
+ * chooser then fail with, as they do in Chrome.
+ */
+function syncScan(): Promise<void> {
+  queued ??= Promise.resolve().then(() => {
+    queued = null
     const watch = [...devices.values()].filter((d) => d.watchingAdvertisements).map((d) => d.id)
     const wanted = { watch, chooser: store.get(chooserAtom)?.filters ?? null }
     const json = JSON.stringify(wanted)
-    if (json === sent) return
+    if (json === sent) return lastSync
     sent = json
-    call('bluetooth.scan', wanted).catch((e: unknown) => {
-      sent = '' // not applied: the next change sends it again
-      closeChooser(e instanceof Error ? e : new Error(String(e)))
-    })
+    lastSync = call('bluetooth.scan', wanted).then(
+      () => {},
+      (e: unknown) => {
+        sent = '' // not applied: the next change sends it again
+        const error = e instanceof Error ? e : new Error(String(e))
+        closeChooser(error)
+        throw error
+      },
+    )
+    return lastSync
   })
+  return queued
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -106,25 +119,27 @@ export const handleForImportedMac: ((mac: string) => string) | undefined = IS_AN
     }
   : undefined
 
-function heard(id: string, name: string | null, rssi: number) {
+/** A device the open chooser should list, with its latest signal strength. */
+function addCandidate(id: string, name: string | null, rssi: number) {
   const open = store.get(chooserAtom)
   if (!open) return
-  const candidate = { id, name, rssi }
+  const others = open.candidates.filter((c) => c.id !== id)
   const at = open.candidates.findIndex((c) => c.id === id)
-  store.set(chooserAtom, {
-    ...open,
-    candidates: at === -1 ? [...open.candidates, candidate] : open.candidates.with(at, candidate),
-  })
+  const candidates = [...others]
+  candidates.splice(at === -1 ? others.length : at, 0, { id, name, rssi })
+  store.set(chooserAtom, { ...open, candidates })
 }
 
-/** The person picked a device in `AndroidChooser`. */
+/** The person picked a device in `AndroidChooser`. Chrome names the device from its chooser too. */
 export function choose(id: string) {
   const open = store.get(chooserAtom)
   if (!open) return
   store.set(chooserAtom, null)
   grant(id)
-  open.resolve(deviceFor(id) as unknown as BluetoothDevice)
-  syncScan()
+  const device = deviceFor(id)
+  device.name = open.candidates.find((c) => c.id === id)?.name ?? device.name
+  open.resolve(device as unknown as BluetoothDevice)
+  syncScan().catch(() => {})
 }
 
 /** The chooser was dismissed, or the scan behind it failed. */
@@ -137,14 +152,14 @@ export function closeChooser(
   if (!open) return
   store.set(chooserAtom, null)
   open.reject(error)
-  syncScan()
+  syncScan().catch(() => {})
 }
 
 function requestDevice(options: { filters?: Filter[] }): Promise<BluetoothDevice> {
   if (store.get(chooserAtom)) return Promise.reject(new Error('A device chooser is already open.'))
   return new Promise((resolve, reject) => {
     store.set(chooserAtom, { filters: options.filters ?? [], candidates: [], resolve, reject })
-    syncScan()
+    syncScan().catch(() => {}) // a scan that cannot run closes the chooser with its reason
   })
 }
 
@@ -176,10 +191,15 @@ class AndroidDevice extends EventTarget {
   async watchAdvertisements(options?: { signal?: AbortSignal }) {
     options?.signal?.addEventListener('abort', () => {
       this.watchingAdvertisements = false
-      syncScan()
+      syncScan().catch(() => {})
     })
     this.watchingAdvertisements = true
-    syncScan()
+    try {
+      await syncScan()
+    } catch (e) {
+      this.watchingAdvertisements = false // as in Chrome: a watch that cannot run is refused
+      throw e
+    }
   }
 
   advertised(rssi: number, serviceData: unknown) {
@@ -204,12 +224,15 @@ class AndroidGattServer {
     this.device = device
   }
 
+  /** As in Chrome, `connected` changes before `connect()` resolves and before `disconnect()` returns. */
   async connect() {
     await call('bluetooth.connect', { deviceId: this.device.id })
+    this.connected = true
     return this
   }
 
   disconnect() {
+    this.connected = false
     void call('bluetooth.disconnect', { deviceId: this.device.id }).catch(() => {})
   }
 
@@ -305,7 +328,7 @@ export function installAndroidBluetooth() {
     const id = d.id as string
     const name = (d.name as string | null) ?? null
     const rssi = d.rssi as number
-    heard(id, name, rssi)
+    addCandidate(id, name, rssi)
     const device = devices.get(id)
     if (!device) return
     if (name) device.name = name

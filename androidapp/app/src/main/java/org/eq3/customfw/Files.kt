@@ -53,10 +53,20 @@ class Files(private val activity: Activity) {
         return true
     }
 
+    /** Reads at most [MAX_BYTES]: a backup is a few kilobytes, so anything bigger is the wrong file. */
     private fun read(uri: Uri): String {
         val bytes = (activity.contentResolver.openInputStream(uri) ?: throw IOException("Android could not open the file."))
-            .use { it.readBytes() }
-        if (bytes.size > MAX_BYTES) throw IOException("The file is too large.")
+            .use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    out.write(buffer, 0, n)
+                    if (out.size() > MAX_BYTES) throw IOException("The file is too large.")
+                }
+                out.toByteArray()
+            }
         return bytes.toString(Charsets.UTF_8)
     }
 

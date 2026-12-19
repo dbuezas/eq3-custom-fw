@@ -1,5 +1,6 @@
 package org.eq3.customfw
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
@@ -17,6 +18,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -45,16 +47,17 @@ import java.util.UUID
  * the scanner — Android throttles an app that starts scans more than five times in 30 s.
  *
  * ONE GATT OPERATION IN FLIGHT PER DEVICE. Android drops a second one silently, and this hardware
- * cannot take them pipelined anyway (`webapp/README.md`). Each session queues its operations and
- * starts the next only when the previous one's callback has come back.
+ * cannot take them pipelined anyway. Each session queues its operations and starts the next only
+ * when the previous one's callback has come back.
  *
- * Timeouts are the web app's (`link.ts`'s `bounded`); it disconnects on giving up. The one here,
- * [STUCK_MS], only frees a session whose callback never arrives and whose caller has gone.
+ * Timeouts are the web app's (`link.ts`'s `bounded`); it disconnects on giving up, a connect
+ * included. The one here, [STUCK_MS], only frees a session whose callback never arrives.
  */
-@SuppressLint("MissingPermission") // every path that needs it goes through [withPermission] first
+@SuppressLint("MissingPermission") // scanning and connecting check [granted] first
 class Bluetooth(
     private val context: Context,
     private val emit: (event: String, data: JSONObject) -> Unit,
+    /** Asks the person for [PERMISSIONS]; answers at once when they are already granted. */
     private val requestPermission: ((Result<Unit>) -> Unit) -> Unit,
 ) {
     private val main = Handler(Looper.getMainLooper())
@@ -65,7 +68,6 @@ class Bluetooth(
     private var watched = emptySet<String>()
     private var chooser: List<NameFilter>? = null
     private var foreground = false
-    private var permitted = false
 
     // ---- what is ----------------------------------------------------------------------------------
     private var scanner: ScanCallback? = null
@@ -83,23 +85,26 @@ class Bluetooth(
     }
 
     fun handle(method: String, p: JSONObject, reply: Reply) {
+        val id = p.optString("deviceId").uppercase(Locale.ROOT) // the one place an id is normalised
         when (method) {
             "scan" -> scan(p, reply)
-            "connect" -> connect(p.getString("deviceId"), reply)
+            "connect" -> connect(id, reply)
             "disconnect" -> {
-                sessions[p.getString("deviceId")]?.let { drop(it, "The connection was closed.") }
+                sessions[id]?.let { drop(it, "The connection was closed.") }
                 reply(Result.success(null))
             }
-            "hasService" -> reply(Result.success(gatt(p).getService(uuid(p, "serviceUuid")) != null))
+            "hasService" -> reply(Result.success(connected(id).gatt!!.getService(uuid(p, "serviceUuid")) != null))
             "characteristic" -> {
-                val c = characteristic(p)
+                val c = characteristic(connected(id), p)
                 val noResponse = c.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0
                 reply(Result.success(JSONObject().put("writeWithoutResponse", noResponse)))
             }
-            "read", "write", "notify" -> enqueue(method, p, reply)
+            "read", "write", "notify" -> enqueue(connected(id), method, p, reply)
             else -> reply(Result.failure(IllegalArgumentException("Unknown Bluetooth request '$method'.")))
         }
     }
+
+    private fun granted() = PERMISSIONS.all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
 
     fun setForeground(value: Boolean) {
         foreground = value
@@ -129,15 +134,21 @@ class Bluetooth(
                 NameFilter(f.optString("name").ifEmpty { null }, f.optString("namePrefix").ifEmpty { null })
             }
         }
-        if (!wantScan() || permitted) {
+        if (!wantScan()) {
             reconcileScan()
-            reply(Result.success(null))
-            return
+            return reply(Result.success(null))
         }
+        // Wanted but impossible is an error, as `watchAdvertisements` and the chooser are in Chrome:
+        // the web app then says why, instead of reporting every thermostat out of range.
         requestPermission { result ->
-            permitted = result.isSuccess
             reconcileScan()
-            reply(result.map { null })
+            reply(
+                when {
+                    result.isFailure -> result.map { null }
+                    adapter?.isEnabled != true -> Result.failure(IllegalStateException("Bluetooth is off."))
+                    else -> Result.success(null)
+                },
+            )
         }
     }
 
@@ -145,7 +156,7 @@ class Bluetooth(
 
     private fun reconcileScan() {
         val a = adapter
-        val should = wantScan() && foreground && permitted && a?.isEnabled == true &&
+        val should = wantScan() && foreground && granted() && a?.isEnabled == true &&
             sessions.values.none { it.state == State.CONNECTING }
         val running = scanner
         if (!should && running != null) {
@@ -212,28 +223,32 @@ class Bluetooth(
         }
 
         val callback = object : BluetoothGattCallback() {
-            override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) = main.post {
-                if (sessions[id] !== this@Session) return@post
-                if (status != BluetoothGatt.GATT_SUCCESS || newState != BluetoothProfile.STATE_CONNECTED) {
-                    drop(this@Session, "The thermostat disconnected (status $status).")
-                } else if (!g.discoverServices()) {
-                    drop(this@Session, "Android could not read the thermostat's services.")
+            override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
+                main.post {
+                    if (sessions[id] !== this@Session) return@post
+                    if (status != BluetoothGatt.GATT_SUCCESS || newState != BluetoothProfile.STATE_CONNECTED) {
+                        drop(this@Session, "The thermostat disconnected (status $status).")
+                    } else if (!g.discoverServices()) {
+                        drop(this@Session, "Android could not read the thermostat's services.")
+                    }
                 }
-            }.let {}
+            }
 
-            override fun onServicesDiscovered(g: BluetoothGatt, status: Int) = main.post {
-                if (sessions[id] !== this@Session || state != State.CONNECTING) return@post
-                if (status != BluetoothGatt.GATT_SUCCESS) {
-                    drop(this@Session, "Android could not read the thermostat's services (status $status).")
-                    return@post
+            override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
+                main.post {
+                    if (sessions[id] !== this@Session || state != State.CONNECTING) return@post
+                    if (status != BluetoothGatt.GATT_SUCCESS) {
+                        drop(this@Session, "Android could not read the thermostat's services (status $status).")
+                        return@post
+                    }
+                    state = State.CONNECTED
+                    alive()
+                    connecting.forEach { it(Result.success(null)) }
+                    connecting.clear()
+                    emit("connectionState", JSONObject().put("deviceId", id).put("state", "connected"))
+                    reconcileScan()
                 }
-                state = State.CONNECTED
-                alive()
-                connecting.forEach { it(Result.success(null)) }
-                connecting.clear()
-                emit("connectionState", JSONObject().put("deviceId", id).put("state", "connected"))
-                reconcileScan()
-            }.let {}
+            }
 
             @Deprecated("Android 13 adds the overload with the value.")
             override fun onCharacteristicRead(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
@@ -287,7 +302,6 @@ class Bluetooth(
         if (!BluetoothAdapter.checkBluetoothAddress(id))
             return reply(Result.failure(IllegalArgumentException("'$id' is not a Bluetooth address.")))
         requestPermission { result ->
-            permitted = result.isSuccess
             if (result.isFailure) return@requestPermission reply(result.map { null })
             if (!a.isEnabled) return@requestPermission reply(Result.failure(IllegalStateException("Bluetooth is off.")))
             sessions[id]?.let { return@requestPermission connect(id, reply) } // asked twice while the dialog was up
@@ -326,18 +340,17 @@ class Bluetooth(
     // GATT operations
     // ================================================================================================
 
-    private fun gatt(p: JSONObject): BluetoothGatt {
-        val s = sessions[p.getString("deviceId").uppercase(Locale.ROOT)]
-        return s?.gatt?.takeIf { s.state == State.CONNECTED } ?: throw IllegalStateException("The thermostat is not connected.")
-    }
+    /** The session for [id], which must be connected: its `gatt` is then set. */
+    private fun connected(id: String): Session =
+        sessions[id]?.takeIf { it.state == State.CONNECTED && it.gatt != null }
+            ?: throw IllegalStateException("The thermostat is not connected.")
 
-    private fun characteristic(p: JSONObject): BluetoothGattCharacteristic =
-        gatt(p).getService(uuid(p, "serviceUuid"))?.getCharacteristic(uuid(p, "characteristicUuid"))
+    private fun characteristic(session: Session, p: JSONObject): BluetoothGattCharacteristic =
+        session.gatt!!.getService(uuid(p, "serviceUuid"))?.getCharacteristic(uuid(p, "characteristicUuid"))
             ?: throw IllegalArgumentException("The thermostat has no characteristic ${p.getString("characteristicUuid")}.")
 
-    private fun enqueue(method: String, p: JSONObject, reply: Reply) {
-        val c = characteristic(p)
-        val session = sessions.getValue(p.getString("deviceId").uppercase(Locale.ROOT))
+    private fun enqueue(session: Session, method: String, p: JSONObject, reply: Reply) {
+        val c = characteristic(session, p)
         session.queue += when (method) {
             "read" -> Op.Read(reply, c)
             "write" -> Op.Write(reply, c, p.getJSONArray("value").bytes(), p.optBoolean("withoutResponse"))
@@ -348,8 +361,8 @@ class Bluetooth(
 
     private fun next(session: Session) {
         if (session.active != null) return
-        val op = session.queue.removeFirstOrNull() ?: return session.alive()
         val g = session.gatt ?: return
+        val op = session.queue.removeFirstOrNull() ?: return session.alive()
         session.active = op
         session.alive()
         val started = runCatching {
@@ -419,11 +432,19 @@ class Bluetooth(
 
     private fun ByteArray.json() = JSONArray().also { a -> forEach { a.put(it.toInt() and 0xff) } }
 
-    private companion object {
+    companion object {
+        /** What scanning and connecting need: Nearby devices from Android 12, Location before it. */
+        val PERMISSIONS: List<String> =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                listOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+            } else {
+                listOf(Manifest.permission.ACCESS_FINE_LOCATION)
+            }
+
         /** Frees a session whose callback never came; well past `link.ts`'s own 300 s subscribe bound. */
-        const val STUCK_MS = 330_000L
+        private const val STUCK_MS = 330_000L
         /** Our own status for "Android would not start it"; not a real GATT status. */
-        const val GATT_REFUSED = -1
-        val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+        private const val GATT_REFUSED = -1
+        private val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
     }
 }

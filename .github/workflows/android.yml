@@ -1,5 +1,5 @@
-# Build the Android app (`androidapp/`) on every push to main and next and on every pull request, and
-# keep the APK as a download on the run's page. The app bundles the web app, so this also proves the
+# Build the Android app (`androidapp/`) on every push to main and next and on every pull request that
+# touches it or the web app, and keep the APK as a download on the run's page. The app bundles the web app, so this also proves the
 # web app builds the way the APK needs it (`bun run build:android`, which Gradle's preBuild runs).
 #
 # A DEBUG BUILD: it is signed with the runner's throwaway debug key, so each run's APK installs over
@@ -10,7 +10,9 @@ name: Android app
 on:
   push:
     branches: [main, next]
+    paths: [androidapp/**, webapp/**, .github/workflows/android.yml]
   pull_request:
+    paths: [androidapp/**, webapp/**, .github/workflows/android.yml]
   workflow_dispatch:
 
 permissions:

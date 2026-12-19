@@ -28,6 +28,7 @@ import {
   connect,
   connectTo,
   disconnect,
+  refreshGranted,
   settledRow,
   unsavedLinkAtom,
 } from '@/device/link'
@@ -253,6 +254,8 @@ export function DeviceList() {
     try {
       const n = registry.importJson(await f.text(), handleForImportedMac)
       log(`imported ${counted(n.devices, n.presets)}`)
+      // Where an import also grants (the Android app), its thermostats are watched and connectable now.
+      void refreshGranted()
     } catch (e) {
       log(`that file could not be read: ${e instanceof Error ? e.message : String(e)}`)
     }

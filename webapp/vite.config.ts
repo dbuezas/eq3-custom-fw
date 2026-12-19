@@ -155,7 +155,7 @@ const pages404 = {
 export default defineConfig(({ command }) => ({
   // `serve` is the dev server and keeps the root; `build` is what goes to Pages. See PAGES_BASE.
   base: command === 'build' ? (androidBuild ? '/' : PAGES_BASE) : '/',
-  plugins: [react(), tailwindcss(), pwa, pages404],
+  plugins: [react(), tailwindcss(), pwa, ...(androidBuild ? [] : [pages404])],
   resolve: { alias: { '@': resolve(here, 'src') } },
   server: {
     // `host: true` so the phone at the radiator can reach it -- the whole point of the app.

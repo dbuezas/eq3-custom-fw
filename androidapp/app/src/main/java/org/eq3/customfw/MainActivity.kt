@@ -1,12 +1,10 @@
 package org.eq3.customfw
 
-import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.webkit.ConsoleMessage
@@ -27,6 +25,7 @@ import androidx.webkit.WebViewClientCompat
  */
 class MainActivity : Activity() {
     private lateinit var webView: WebView
+    private lateinit var bridge: NativeBridge
     private lateinit var bluetooth: Bluetooth
     private lateinit var files: Files
     private val permissionWaiters = mutableListOf<(Result<Unit>) -> Unit>()
@@ -39,7 +38,7 @@ class MainActivity : Activity() {
             .build()
 
         webView = WebView(this)
-        val bridge = NativeBridge(webView) { method, params, reply ->
+        bridge = NativeBridge(webView) { method, params, reply ->
             val (area, name) = method.split('.', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
             when (area) {
                 "bluetooth" -> bluetooth.handle(name, params, reply)
@@ -99,6 +98,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        bridge.close()
         bluetooth.close()
         webView.destroy()
         super.onDestroy()
@@ -125,7 +125,7 @@ class MainActivity : Activity() {
     // ---- the Bluetooth permission ---------------------------------------------------------------
 
     private fun requestBluetoothPermissions(done: (Result<Unit>) -> Unit) {
-        val missing = bluetoothPermissions().filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        val missing = Bluetooth.PERMISSIONS.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isEmpty()) return done(Result.success(Unit))
         permissionWaiters += done
         if (permissionWaiters.size == 1) {
@@ -137,20 +137,13 @@ class MainActivity : Activity() {
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         if (requestCode != PERMISSION_REQUEST) return
-        val granted = bluetoothPermissions().all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+        val granted = Bluetooth.PERMISSIONS.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
         val result = if (granted) Result.success(Unit)
         else Result.failure(SecurityException("The app needs the Nearby devices permission. Allow it in Android's app settings."))
         val waiters = permissionWaiters.toList()
         permissionWaiters.clear()
         waiters.forEach { it(result) }
     }
-
-    private fun bluetoothPermissions() =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            listOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
-        } else {
-            listOf(Manifest.permission.ACCESS_FINE_LOCATION)
-        }
 
     private companion object {
         const val PERMISSION_REQUEST = 42

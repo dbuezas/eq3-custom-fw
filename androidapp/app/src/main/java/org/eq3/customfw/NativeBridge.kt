@@ -66,12 +66,20 @@ class NativeBridge(
         }
     }
 
+    private var closed = false
+
     fun emit(event: String, data: JSONObject) =
         send(JSONObject().put("type", "event").put("event", event).put("data", data))
+
+    /** Nothing more goes to the page: the WebView is about to be destroyed. */
+    fun close() {
+        closed = true
+    }
 
     private fun send(message: JSONObject) {
         val encoded = JSONObject.quote(message.toString())
         main.post {
+            if (closed) return@post
             webView.evaluateJavascript(
                 "window.dispatchEvent(new CustomEvent('thermostat-native-message',{detail:JSON.parse($encoded)}));",
                 null,
