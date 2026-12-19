@@ -9,6 +9,9 @@ Built on 2.01. The radio changes; the thermostat changes only the version number
   refuses a PIN-locked request.
 - **The app encrypts every connection to a thermostat with a key.** About one connection in 256 went
   out unencrypted, and the app said the thermostat held no key.
+- **Changing the encryption key while connected no longer makes the next commands fail.** The app
+  restarted its command count, and the thermostat refused the commands as replays until you
+  reconnected.
 
 ---
 

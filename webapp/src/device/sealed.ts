@@ -69,11 +69,24 @@ export const NONCE_LEN = 8
  * that nonce away and left the connection on the plain door with "the thermostat holds no key". What
  * makes the length safe is WHEN the question is asked: `armSealing` asks once per connection, before
  * any sealed command, and the radio sends a reply on the door of the command that caused it — so
- * while the nonce is awaited nothing sealed can arrive on the encrypted characteristic, and the
- * radio sends nothing else there.
+ * while the FIRST nonce of a connection is awaited nothing sealed can arrive on the encrypted
+ * characteristic, and the radio sends nothing else there.
+ *
+ * **A SECOND REQUEST ON THE SAME LINK IS DIFFERENT** (a key change re-arms): sealed commands have
+ * gone out, so replies and status pushes now arrive sealed on that characteristic, and a sealed
+ * 1-byte reply is eight bytes too. But the radio draws the nonce once per connection, so the answer
+ * is known in advance: `known`, the link's first nonce, and only a frame equal to it is the answer.
  */
-export const isNonceAnswer = (awaiting: boolean, onEncrypted: boolean, raw: Uint8Array): boolean =>
-  awaiting && onEncrypted && raw.length === NONCE_LEN
+export const isNonceAnswer = (
+  awaiting: boolean,
+  onEncrypted: boolean,
+  raw: Uint8Array,
+  known: Uint8Array | null = null,
+): boolean =>
+  awaiting &&
+  onEncrypted &&
+  raw.length === NONCE_LEN &&
+  (!known || raw.every((b, i) => b === known[i]))
 
 /**
  * THE IDS THE DEVICE ANSWERS IN THE CLEAR EVEN WITH A KEY IN FORCE, and sealing one breaks it.

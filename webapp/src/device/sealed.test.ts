@@ -182,3 +182,11 @@ test('only the answer to an outstanding request, on the encrypted characteristic
   expect(isNonceAnswer(true, true, new Uint8Array(7))).toBe(false)
   expect(isNonceAnswer(true, true, new Uint8Array(15))).toBe(false)
 })
+
+// A KEY CHANGE RE-ASKS ON THE SAME LINK, after sealed traffic: a sealed 1-byte reply is eight bytes
+// too, so only the link's own nonce (the radio never draws a second one) is the answer.
+test('a second request on a link takes only that link\'s nonce', () => {
+  const known = new Uint8Array([0x55, 1, 2, 3, 4, 5, 6, 7])
+  expect(isNonceAnswer(true, true, known.slice(), known)).toBe(true)
+  expect(isNonceAnswer(true, true, new Uint8Array([0x55, 9, 0, 1, 2, 3, 4, 5]), known)).toBe(false)
+})

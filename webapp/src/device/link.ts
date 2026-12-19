@@ -187,6 +187,13 @@ type Link = {
   session: Uint8Array | null
   /** Our own downlink counter. Starts at 0 with each new session nonce. */
   seq: number
+  /**
+   * THE NONCE THIS CONNECTION LEARNED FIRST, kept when `session` is dropped by a re-arm. The radio
+   * draws one per connection (`gen_nonce`, on connUp) and never again, and its replay counter
+   * `LASTSEQ` resets only with it — so a second `0x56` on the same link must give back these bytes,
+   * and `seq` must carry on rather than restart.
+   */
+  linkNonce: Uint8Array | null
   /** Puts a fragmented reply back together and refuses one whose start went missing (`sealed.ts`). */
   frags: ReturnType<typeof reassembler>
   /** Set only while the nonce request is outstanding — see `deliver`, which swallows the answer. */
@@ -245,6 +252,7 @@ function newLink(d: BluetoothDevice): Link {
     replyKey: null,
     session: null,
     seq: 0,
+    linkNonce: null,
     frags: reassembler(),
     awaitingNonce: false,
     nonceInbox: null,
@@ -746,7 +754,7 @@ async function deliver(l: Link, raw: Uint8Array, onEncrypted: boolean) {
   // so a caller matching "anything that is not a status push" takes it as the reply to whatever it
   // just sent. Swallow it while a request for one is outstanding — `isNonceAnswer` says why its
   // first byte must not be tested.
-  if (isNonceAnswer(l.awaitingNonce, onEncrypted, raw)) {
+  if (isNonceAnswer(l.awaitingNonce, onEncrypted, raw, l.linkNonce)) {
     l.nonceInbox = raw
     return
   }
@@ -2061,10 +2069,14 @@ async function primeNonce(l: Link, io: Io): Promise<boolean> {
     for (let i = 0; i < 20; i++) {
       if (l.nonceInbox) {
         l.session = l.nonceInbox
-        // Every per-connection counter restarts with the nonce. Carrying one across would judge the
-        // first reply of this session against a counter from the last and drop a good frame.
-        l.seq = 0
         l.frags = reassembler()
+        // A RE-ARM ON THE SAME LINK (a key change) gets the same nonce back, and the radio still
+        // remembers the highest seq it accepted: restarting at 0 would have every sealed command
+        // refused as a replay until the count passed it. Only a nonce new to this link restarts it.
+        if (!l.linkNonce) {
+          l.linkNonce = l.nonceInbox
+          l.seq = 0
+        }
         return true
       }
       await new Promise((r) => setTimeout(r, 100))
@@ -2406,6 +2418,7 @@ function tearDown(l: Link) {
   l.replyKey = null
   l.session = null
   l.seq = 0
+  l.linkNonce = null
   l.frags = reassembler()
   l.awaitingNonce = false
   l.nonceInbox = null
