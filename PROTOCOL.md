@@ -837,9 +837,10 @@ Set the top bit to hold several at once, one bit per button — bit 0 BOOST, bit
 So `19 86` is MODE + COMFORT, the **left + right** child-lock grip, which is the one gesture a single
 button cannot express.
 
-**`cmd 0x19` has side effects worth knowing.** A long hold of **BOOST** is the pairing gesture, which
-also switches the broadcast off and the PIN gate on. The way back is `1D 01 01` then `1D 02 00`, in
-that order.
+**`cmd 0x19` can open the pairing screen.** A long hold of **BOOST** is the pairing gesture: the
+thermostat shows `PIn` and the pairing PIN, and is back on its normal screen after about 15 seconds.
+Measured on 2.02: the BThome broadcast keeps going the whole time, and the PIN gate (`cmd 0x1D` item
+2) stays as it was.
 
 **The seven `Development only` ids above are one switch, and it covers both chips.** A development
 build answers all seven. A release build answers none of them: `0x18`, `0x04` and `0x0a` come back as
