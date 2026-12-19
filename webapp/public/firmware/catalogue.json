@@ -52,6 +52,23 @@
       }
     },
     {
+      "version": "2.03",
+      "mod": true,
+      "note": "Everything 2.02 does. Switching automatic open-window detection on or off now answers the app and Home Assistant.",
+      "stm8": {
+        "file": "stm8-2.03.enc",
+        "bytes": 34816,
+        "sha256": "29a52a1331300d2671d9f79211ed34028454f658335e1cfb1705eef4b47a53dd",
+        "expect": 203
+      },
+      "radio": {
+        "file": "radio-2.03.bin",
+        "bytes": 28352,
+        "sha256": "5f55fbe6e733555fcd01c6a0d8ca213f0179bf2883a6958e4ddd98dadee6a85b",
+        "expect": "5.3"
+      }
+    },
+    {
       "version": "1.05",
       "mod": false,
       "note": "The earliest firmware here. Little reason to choose it except to see what the thermostat originally shipped with.",

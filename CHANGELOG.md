@@ -1,12 +1,27 @@
 # What's new
 
-## 2.02 — this firmware
+## 2.03 — this firmware
+
+Built on 2.02. The thermostat changes; the radio changes only the version number it reports.
+
+- **Switching automatic open-window detection on or off no longer ends in an error.** The change was
+  always saved, but the thermostat sent no reply, so the app and Home Assistant waited and then
+  reported a failure.
+
+---
+
+## 2.02
 
 Built on 2.01. The radio changes; the thermostat changes only the version number it shows.
 
 - **Home Assistant no longer drops the connection in the middle of pairing** with the pairing PIN on,
   through an ESPHome Bluetooth proxy. The thermostat now gives pairing a few seconds before it
   refuses a PIN-locked request.
+- **The app encrypts every connection to a thermostat with a key.** About one connection in 256 went
+  out unencrypted, and the app said the thermostat held no key.
+- **Changing the encryption key while connected no longer makes the next commands fail.** The app
+  restarted its command count, and the thermostat refused the commands as replays until you
+  reconnected.
 
 ---
 

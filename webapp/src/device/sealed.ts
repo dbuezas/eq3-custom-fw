@@ -57,8 +57,36 @@ const STAGE_MAXN = 13
 
 /** The one-byte request that asks the device for this connection's session nonce. */
 export const NONCE_REQUEST = [0x56]
-/** How long the answer is. Used to recognise it — see the trap in `link.ts`. */
+/** How long the answer is. Used to recognise it — see `isNonceAnswer`. */
 export const NONCE_LEN = 8
+
+/**
+ * Is this notification the answer to `0x56`, this connection's session nonce?
+ *
+ * **BY STATE, CHARACTERISTIC AND LENGTH, NEVER BY ITS FIRST BYTE.** Both notify characteristics feed
+ * one handler, and the answer only ever comes on the encrypted one. The nonce is eight bytes from the radio's
+ * `ulp_rand`, so it starts with `0x55` once in 256 connections; testing `raw[0] !== MAGIC_ENC` threw
+ * that nonce away and left the connection on the plain door with "the thermostat holds no key". What
+ * makes the length safe is WHEN the question is asked: `armSealing` asks once per connection, before
+ * any sealed command, and the radio sends a reply on the door of the command that caused it — so
+ * while the FIRST nonce of a connection is awaited nothing sealed can arrive on the encrypted
+ * characteristic, and the radio sends nothing else there.
+ *
+ * **A SECOND REQUEST ON THE SAME LINK IS DIFFERENT** (a key change re-arms): sealed commands have
+ * gone out, so replies and status pushes now arrive sealed on that characteristic, and a sealed
+ * 1-byte reply is eight bytes too. But the radio draws the nonce once per connection, so the answer
+ * is known in advance: `known`, the link's first nonce, and only a frame equal to it is the answer.
+ */
+export const isNonceAnswer = (
+  awaiting: boolean,
+  onEncrypted: boolean,
+  raw: Uint8Array,
+  known: Uint8Array | null = null,
+): boolean =>
+  awaiting &&
+  onEncrypted &&
+  raw.length === NONCE_LEN &&
+  (!known || raw.every((b, i) => b === known[i]))
 
 /**
  * THE IDS THE DEVICE ANSWERS IN THE CLEAR EVEN WITH A KEY IN FORCE, and sealing one breaks it.
