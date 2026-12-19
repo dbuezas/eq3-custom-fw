@@ -7,6 +7,11 @@ Built on 2.01. The radio changes; the thermostat changes only the version number
 - **Home Assistant no longer drops the connection in the middle of pairing** with the pairing PIN on,
   through an ESPHome Bluetooth proxy. The thermostat now gives pairing a few seconds before it
   refuses a PIN-locked request.
+- **The app encrypts every connection to a thermostat with a key.** About one connection in 256 went
+  out unencrypted, and the app said the thermostat held no key.
+- **Changing the encryption key while connected no longer makes the next commands fail.** The app
+  restarted its command count, and the thermostat refused the commands as replays until you
+  reconnected.
 
 ---
 
