@@ -258,8 +258,10 @@ mod's settings, the pairing PIN and the encryption key along with everything els
 - Values arrive **within a couple of seconds of changing**, without anything holding a connection open.
 - Valve position is reported as **a real percentage**, not a rounded step.
 - **A door sensor can tell it a window is open**, so it does not have to guess from a temperature drop.
-- **Button presses and wheel turns arrive as events**, including while the child lock is on — so a
-  locked thermostat works as a remote control for anything in your house.
+- **Button presses and wheel turns arrive as events while the child lock is on**, so a locked
+  thermostat works as a remote control for anything in your house. Without the lock, a button sends an
+  event only for the presses you set to `btHomE` in the `bUttonS` menu (above), and those presses then
+  do nothing on the thermostat itself. The wheel always changes the temperature when unlocked.
 - Home Assistant can **write text on the display**, longer than the screen, and it scrolls.
 - **Brightness, the Bluetooth items, boost duration and boost valve opening can all be set remotely.**
 - An app can **ask what the settings are** instead of reading raw memory to find out.
