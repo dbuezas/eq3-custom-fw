@@ -1,6 +1,16 @@
 # What's new
 
-## 2.02 — this firmware
+## 2.03 — this firmware
+
+Built on 2.02. The thermostat changes; the radio changes only the version number it reports.
+
+- **Switching automatic open-window detection on or off no longer ends in an error.** The change was
+  always saved, but the thermostat sent no reply, so the app and Home Assistant waited and then
+  reported a failure.
+
+---
+
+## 2.02
 
 Built on 2.01. The radio changes; the thermostat changes only the version number it shows.
 
