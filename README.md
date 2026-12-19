@@ -4,6 +4,10 @@
 
 All the added features, fixes and optimisations this firmware has are in the **[changelog](CHANGELOG.md)**.
 
+**Home Assistant:** use [my eQ-3 integration](https://github.com/dbuezas/eq3btsmart) — highly recommended. Live state with less battery use, plus the thermostat's screen, buttons and settings.
+
+[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=dbuezas&category=integration&repository=eq3btsmart)
+
 ## ▶ [Open the app: dbuezas.github.io/eq3-custom-fw](https://dbuezas.github.io/eq3-custom-fw/)
 
 It runs in your browser, talks to the thermostat over Bluetooth, and needs nothing installed.
