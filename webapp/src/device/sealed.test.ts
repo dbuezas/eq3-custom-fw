@@ -18,6 +18,7 @@ import {
   ENV_MAXCOMMIT,
   ENV_MAXIN,
   PLAINTEXT_IDS,
+  isNonceAnswer,
   openReply,
   reassembler,
   sealCommand,
@@ -164,4 +165,20 @@ test('the counter wraps at 16 bits, and a wrap is not a gap', () => {
   // Walk it to the wrap without asserting each step, then check 0xffff -> 0x0000 is contiguous.
   for (let c = 1; c <= 0xffff; c++) r.push(part(c, false, c & 0xff))
   expect([...r.push(part(0, false, 0x99))!]).toEqual([0x99])
+})
+
+// THE NONCE IS RANDOM, SO ITS FIRST BYTE MAY BE THE SEALED MARKER. Once in 256 connections it is
+// 0x55, and a test on that byte threw the nonce away and left the connection unencrypted.
+test('a nonce starting with the sealed marker is still the nonce', () => {
+  const nonce = new Uint8Array([0x55, 1, 2, 3, 4, 5, 6, 7])
+  expect(isNonceAnswer(true, true, nonce)).toBe(true)
+  expect(isNonceAnswer(true, true, new Uint8Array([0x59, 1, 2, 3, 4, 5, 6, 7]))).toBe(true)
+})
+
+test('only the answer to an outstanding request, on the encrypted characteristic, is the nonce', () => {
+  const eight = new Uint8Array(8)
+  expect(isNonceAnswer(false, true, eight)).toBe(false) // nobody asked
+  expect(isNonceAnswer(true, false, eight)).toBe(false) // the plain characteristic
+  expect(isNonceAnswer(true, true, new Uint8Array(7))).toBe(false)
+  expect(isNonceAnswer(true, true, new Uint8Array(15))).toBe(false)
 })

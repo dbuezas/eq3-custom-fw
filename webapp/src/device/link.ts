@@ -56,7 +56,7 @@ import {
   ENV_MAXIN,
   MAGIC_ENC,
   MAGIC_ENC_FRAG,
-  NONCE_LEN,
+  isNonceAnswer,
   NONCE_REQUEST,
   PLAINTEXT_IDS,
   openReply,
@@ -725,9 +725,10 @@ function onNotify(l: Link, e: Event) {
   // COPIED, NOT VIEWED. Opening a sealed frame is async, so the bytes outlive this call and Chrome
   // reuses its own buffer underneath them.
   const b = new Uint8Array(ch.value.buffer.slice(0))
+  const onEncrypted = ch === l.encNotify
   l.notifyChain = l.notifyChain.then(
-    () => deliver(l, b),
-    () => deliver(l, b), // one thrown frame must not wedge every frame after it
+    () => deliver(l, b, onEncrypted),
+    () => deliver(l, b, onEncrypted), // one thrown frame must not wedge every frame after it
   )
 }
 
@@ -737,13 +738,15 @@ function onNotify(l: Link, e: Event) {
  * **THE NOTIFY CHANNEL IS MIXED and that is by design**: only the thermostat's relayed replies are
  * sealed, so the radio's own status codes and its serial still arrive in the clear. The marker byte
  * is what separates them and LENGTH CANNOT — a sealed 1-byte reply is exactly the eight bytes of the
- * nonce answer.
+ * nonce answer. The nonce answer itself is the exception, told apart by when and where it arrives
+ * (`isNonceAnswer`), because its first byte is random and may be the marker.
  */
-async function deliver(l: Link, raw: Uint8Array) {
-  // The nonce answer is this layer's own traffic and must never surface. It is eight random-looking
-  // bytes, so a caller matching "anything that is not a status push" takes it as the reply to
-  // whatever it just sent. Swallow it while a request for one is outstanding.
-  if (l.awaitingNonce && raw.length === NONCE_LEN && raw[0] !== MAGIC_ENC) {
+async function deliver(l: Link, raw: Uint8Array, onEncrypted: boolean) {
+  // The nonce answer is this layer's own traffic and must never surface. It is eight random bytes,
+  // so a caller matching "anything that is not a status push" takes it as the reply to whatever it
+  // just sent. Swallow it while a request for one is outstanding — `isNonceAnswer` says why its
+  // first byte must not be tested.
+  if (isNonceAnswer(l.awaitingNonce, onEncrypted, raw)) {
     l.nonceInbox = raw
     return
   }
