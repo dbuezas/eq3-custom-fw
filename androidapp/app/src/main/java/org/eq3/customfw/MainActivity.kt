@@ -191,18 +191,13 @@ class MainActivity : Activity() {
     private fun isAppAssetUrl(uri: Uri) =
         uri.scheme == "https" && uri.host == APP_ASSET_HOST
 
-    private fun isAllowedExternalUrl(uri: Uri) =
-        uri.scheme == "https" && uri.host == GITHUB_HOST && uri.path in GITHUB_PATHS
+    // Any web link leaves the WebView for the system browser, so the bridge is never exposed to it.
+    private fun isAllowedExternalUrl(uri: Uri) = uri.scheme == "https" || uri.scheme == "http"
 
     private companion object {
         const val BLUETOOTH_PERMISSION_REQUEST = 42
         const val APP_ASSET_HOST = "appassets.androidplatform.net"
         const val APP_ENTRY_URL = "https://$APP_ASSET_HOST/index.html"
-        const val GITHUB_HOST = "github.com"
-        val GITHUB_PATHS = setOf(
-            "/dbuezas/eq3-custom-fw",
-            "/rwg0/eq3-custom-fw/tree/main/androidapp",
-        )
         const val JS_BRIDGE_NAME = "ThermostatBluetooth"
         const val JS_FILE_BRIDGE_NAME = "ThermostatFiles"
         const val WEBVIEW_TAG = "ThermostatWebView"
