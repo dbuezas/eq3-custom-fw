@@ -9,3 +9,7 @@
   firmware build replaces that version's images. Nothing on `next` is published.
 - **A release is merging `next` into `main`.** After that, `next` continues from `main` under the next
   version number.
+- **A fix names its issue: `Fixes #N` in the commit message.** GitHub closes an issue only when that
+  commit reaches `main`, so the issue stays open until the fix is released, and the release closes
+  every fixed issue at once. On a pull request to `next`, put `Fixes #N` in the commit message too,
+  not only in the description.
