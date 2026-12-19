@@ -12,4 +12,4 @@
 - **A fix names its issue: `Fixes #N` in the commit message.** GitHub closes an issue only when that
   commit reaches `main`, so the issue stays open until the fix is released, and the release closes
   every fixed issue at once. On a pull request to `next`, put `Fixes #N` in the commit message too,
-  not only in the description.
+  not only in the description. Until then the issue carries the `fixed in next` label.
