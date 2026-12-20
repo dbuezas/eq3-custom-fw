@@ -42,9 +42,8 @@ A freshly flashed thermostat asks for the date and does nothing until it has one
 heating, no broadcasts. Set it from the page, from eQ-3's own app, or from Home Assistant. That is
 normal, not a failure.
 
-**Watch out: eQ-3's Calor BT app cannot add a thermostat that runs this firmware.** If you want it in
-Calor BT, add it there before you install; a thermostat added that way keeps working. Details in
-[#15](https://github.com/dbuezas/eq3-custom-fw/issues/15).
+**Watch out: eQ-3's Calor BT app cannot add a thermostat that runs this firmware.** See the
+workaround in [#15](https://github.com/dbuezas/eq3-custom-fw/issues/15).
 
 ## Warning
 
