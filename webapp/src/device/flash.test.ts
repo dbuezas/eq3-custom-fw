@@ -1,7 +1,7 @@
 /**
  * The two flashing protocols, held to the PROVEN implementations.
  *
- * `../../../python-scripts/flash_mcu.py` and `../../../python-scripts/flash_ble_firmware.py` have put firmware on real
+ * `../../../recovery-tools/flash_mcu.py` and `../../../recovery-tools/flash_ble_firmware.py` have put firmware on real
  * devices many times; this module is a translation of them, so the numbers below were taken by
  * running those tools' own functions over the repo's own images rather than derived here. If the
  * two disagree, this one is wrong.
