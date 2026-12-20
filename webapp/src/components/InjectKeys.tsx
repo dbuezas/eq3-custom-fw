@@ -179,8 +179,8 @@ export function InjectKeys({
         <span
           aria-hidden
           className={cn(
-            'absolute inset-y-0 left-0',
-            k.turn ? 'bg-sky-500/25' : 'bg-primary/25',
+            'absolute inset-y-0 left-0 opacity-25',
+            k.turn ? 'bg-sky-500' : 'bg-primary',
           )}
           style={{ width: `${pct}%` }}
         />

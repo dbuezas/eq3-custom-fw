@@ -87,6 +87,18 @@
   --radius-sm: calc(var(--radius) - 4px);
 }
 
+/* Tailwind builds every `/NN` opacity of a theme colour with color-mix(), and a browser without it
+   (Safari before 16.2) gets the SOLID colour instead. Most of those are a hover or a border and read
+   fine solid. These two are tints behind text, where solid hides the text: there they go clear, and
+   the solid border and the icon still mark the box. A tint on an element with no content inside
+   (the progress track, the key-hold bar) uses `opacity` instead, which needs no color-mix. */
+@supports not (color: color-mix(in lab, red, red)) {
+  .bg-warn\/10,
+  .bg-primary\/10 {
+    background-color: transparent;
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
