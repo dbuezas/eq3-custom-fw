@@ -22,9 +22,11 @@ the radio restarts into its new image, which kills the link it was being flashed
 when that happens.
 
 IF THE THERMOSTAT HALF FAILS, IT STOPS AND LEAVES THE RADIO ALONE. Between the two it waits for the
-thermostat's own bootloader to say it took the image. A thermostat that refused its update still has
-working firmware and can be updated again; carrying on to the radio is what would leave you with
-neither. It writes a log and tells you where.
+thermostat's own bootloader to say it took the image, then for the restarted thermostat to answer
+with its new version. A thermostat that refused its update still has working firmware and can be
+updated again; carrying on to the radio is what would leave you with neither. It writes a log and
+tells you where. At the end it reconnects and reads which image the radio runs, and says DONE only
+when that is the new one.
 
 AFTERWARDS the thermostat asks for the date and does nothing at all until it has one -- no heating,
 no measuring, no broadcasts. Set it from the web page, from eQ-3's own app, or from Home Assistant.
@@ -66,9 +68,11 @@ _UUID_RE = re.compile(r"^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$")
 # The thermostat's command pair, reached through the radio's relay.
 MCU_WRITE = "3fa4585a-ce4a-3bad-db4b-b8df8179ea09"
 MCU_NOTIFY = "d0e8434d-cd29-0996-af41-6c90f4e0eb2a"
-# The radio's own WICED OTA pair.
+# The radio's own WICED OTA pair, and the record in the same service that says which image it runs:
+# product (2 bytes, little-endian), then major and minor. A stock radio answers it as readily as ours.
 OTA_CONTROL = "e3dd50bf-f7a7-4e99-838e-570a086c666b"
 OTA_DATA = "92e86c7a-d961-4091-b74f-2409e72efe36"
+APP_INFO = "347f7608-2e2d-47eb-913b-75d4edc4de3b"
 
 # How the thermostat transfer can end. The first three mean it took the image and restarted --
 # `FINISHED` is the bootloader's explicit `a1 44`, the other two are it rebooting out from under the
@@ -429,6 +433,48 @@ async def flash_thermostat(client, enc_path, logfile, dropped, retries=4):
     return done("NO_SELFBOOT")
 
 
+async def thermostat_version(client, limit=90.0):
+    """The version the thermostat's application reports (cmd 0x00), or None if it has not answered.
+
+    THE RADIO IS NOT TOUCHED UNTIL THIS ANSWERS. After its update the thermostat restarts, and its
+    start-up sends the radio a boot announce. An eQ-3 radio acts on that announce, and when it lands in
+    the middle of the radio's own transfer the radio does not switch to the new image: on the bench it
+    reported the check as passed and kept running its old one `[manually verified]`, and owners saw
+    the check fail outright (issue #9). The application answers only after it has sent the announce
+    (`[inferred]` from the start-up order, and seen once: announce at 4.6 s, answer at 10.3 s), so
+    waiting for the answer keeps the two apart. The web page waits the same way.
+
+    The limit is the start-up's: the thermostat busy-waits for the valve motor before it services its
+    serial line, which takes up to about a minute.
+
+    The answer is `01 <version> 00 00 <11-byte serial>`. A mod command's reply is also fifteen bytes
+    starting `01`, so the two zero bytes are what tell this one apart.
+    """
+    got, ver = asyncio.Event(), [None]
+
+    def on_reply(_sender, value):
+        v = bytes(value)
+        if len(v) >= 15 and v[0] == 0x01 and v[2] == 0 and v[3] == 0:
+            ver[0] = v[1]
+            got.set()
+
+    await bounded(client.start_notify(MCU_NOTIFY, on_reply), STALL_STM8)
+    try:
+        end = time.monotonic() + limit
+        while time.monotonic() < end and not got.is_set():
+            await bounded(client.write_gatt_char(MCU_WRITE, bytes([0x00])), STALL_STM8)
+            try:
+                await asyncio.wait_for(got.wait(), 2.0)
+            except asyncio.TimeoutError:
+                pass
+    finally:
+        try:
+            await bounded(client.stop_notify(MCU_NOTIFY), STALL_STM8, limit=3.0)
+        except Exception:                                    # noqa: BLE001
+            pass
+    return ver[0]
+
+
 # ---------------------------------------------------------------- the radio ----
 def _bitrev(value, width):
     out = 0
@@ -514,6 +560,30 @@ async def flash_radio(client, bin_path):
     return False
 
 
+async def radio_running(spec, adapter=None, settle=10.0):
+    """Which image the radio runs, as "major.minor", read on a NEW connection; None if unreadable.
+
+    This, and not the transfer's own status, is what says the radio took its image: a radio that
+    reported the check as passed has been seen still running its old one (see thermostat_version).
+    The radio restarts to apply an image, so the read waits `settle` seconds and reconnects.
+    """
+    await asyncio.sleep(settle)
+    try:
+        client = await connect(spec, adapter=adapter, timeout=20)
+    except ConnectFailed:
+        return None
+    try:
+        raw = bytes(await bounded(client.read_gatt_char(APP_INFO), STALL_RADIO))
+        return f"{raw[2]}.{raw[3]}" if len(raw) >= 4 else None
+    except Exception:                                        # noqa: BLE001
+        return None
+    finally:
+        try:
+            await client.disconnect()
+        except Exception:                                    # noqa: BLE001
+            pass
+
+
 # ---------------------------------------------------------------- doing it ----
 async def main():
     ap = argparse.ArgumentParser(description="Update an eQ-3 CC-RT-BLE thermostat, both chips.")
@@ -579,27 +649,34 @@ async def main():
         print(f"\n1/2 thermostat: {rel['stm8']['file']}  ({rel['stm8']['bytes']} bytes)")
         verdict = await flash_thermostat(client, stm8_img, log, dropped)
         print(f"    ended: {verdict}")
-        # THE GATE IS THE BOOTLOADER'S OWN WORD, AND NOTHING IS ASKED OF THE APPLICATION.
-        #
-        # `TOOK_IT` is how the transfer ENDED, which is the code that did the writing reporting on
-        # itself. Reading the version back instead would REFUSE GOOD UPDATES: a freshly flashed
-        # thermostat busy-waits through its start-up without servicing its serial line, for as long
-        # as the valve motor takes -- up to about a minute -- and for exactly that long "no answer
-        # yet" and "it failed" are the same thing on the wire.
+        # TWO GATES BEFORE THE RADIO. The first is the bootloader's own word: `TOOK_IT` is how the
+        # transfer ended. The second is the restarted application answering with the version just
+        # installed -- thermostat_version says why the radio must not start before that.
         if verdict not in TOOK_IT:
             print(f"\nthe thermostat did not take its image, so THE RADIO HAS NOT BEEN TOUCHED.\n"
                   f"It still has the firmware it started with and can be updated again.\n"
                   f"Details: {log}")
             return 1
 
-        # Drop the thermostat's reply subscription before the radio transfer shares this link.
+        # Drop the transfer's reply subscription; thermostat_version opens its own.
         try:
             await bounded(client.stop_notify(MCU_NOTIFY), STALL_RADIO, limit=3.0)
         except Exception:                                    # noqa: BLE001
             pass
 
+        print("    waiting for the thermostat to restart (up to a minute or so) ...")
+        seen, want = await thermostat_version(client), rel["stm8"]["expect"]
+        if seen != want:
+            print(f"\nthe thermostat came back as {seen if seen is not None else 'nothing'} rather than "
+                  f"{want}, so THE RADIO HAS NOT BEEN TOUCHED. It is safe: run this again.")
+            return 1
+        print("    thermostat restarted and confirmed")
+
         print(f"\n2/2 radio: {rel['radio']['file']}  ({rel['radio']['bytes']} bytes)  ~2 minutes")
-        await flash_radio(client, radio_img)
+        if await flash_radio(client, radio_img) is False:
+            print("\nthe radio refused its image and still runs its old one. The thermostat half is "
+                  "done; run this again to finish.")
+            return 1
     except Stalled as e:
         print(f"\nSTOPPED: {e}\nDetails: {log}")
         return 1
@@ -610,6 +687,13 @@ async def main():
             await client.disconnect()
         except Exception:                                    # noqa: BLE001
             pass
+
+    print("\nchecking which image the radio runs now ...")
+    running, want = await radio_running(args.device, args.adapter), rel["radio"]["expect"]
+    if running != want:
+        print(f"\nthe radio runs {running or 'an image this could not read'}, not {want}: it did not "
+              f"take its image. The thermostat half is done; run this again to finish.")
+        return 1
 
     print(f"\nDONE -- {args.device} is on {rel['version']}, both chips.")
     if rel.get("mod"):

@@ -34,8 +34,10 @@ can give it a name in `~/.config/eq3-firmware-mod/devices.json` and use that ins
 
 **It always installs both chips, in one connection and in the right order.** A thermostat has two
 processors that must agree on how they talk to each other, so a version means both images or neither.
-After the thermostat's own image, it waits for the thermostat's bootloader to confirm it took it, and
-stops without touching the radio if it did not.
+After the thermostat's own image, it waits for the thermostat's bootloader to confirm it took it and
+for the restarted thermostat to report its new version, and stops without touching the radio if
+either does not happen. At the end it reads which image the radio runs, and says DONE only when that
+is the new one.
 
 A few minutes is normal. **The connection dropping at the very end is success**: the radio restarts
 to apply its image, which ends the link it was flashed over.
