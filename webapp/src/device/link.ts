@@ -1600,7 +1600,7 @@ async function introduce(l: Link, server: BluetoothRemoteGATTServer, d: Bluetoot
   // A device with no identity also has no status worth reading: nothing can be filed against a row
   // that does not exist, so the reply this step exists to collect has nowhere to go either.
   //
-  // `python-scripts/flash.py` takes the same line for the same reason and says so in its header —
+  // `recovery-tools/flash.py` takes the same line for the same reason and says so in its header —
   // it writes two images and sends no commands at all. This is the app matching it.
   if (serial) {
     await step(l, 'the time', async () => {
@@ -2586,7 +2586,7 @@ async function writePlain(l: Link, io: Io, bytes: ArrayLike<number>) {
  *
  * **THE INTERVAL IS NOT SPENT ONCE PER PACKET, so the figures below may not be read as one round
  * trip each** `[manually verified]`. Measured on this Mac: that same payload transferred in 60.7 s,
- * which is 23.5 ms a packet -- less than half the 52 ms interval below. `../../../python-scripts/flash_mcu.py`
+ * which is 23.5 ms a packet -- less than half the 52 ms interval below. `../../../recovery-tools/flash_mcu.py`
  * bursts a chunk's packets and reads one reply per chunk, so the device's acknowledgements come back
  * without the host waiting on each. What sets the pace between the interval and the wire is not
  * settled, and the radio figures below have not been re-measured against it.

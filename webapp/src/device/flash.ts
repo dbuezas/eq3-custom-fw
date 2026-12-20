@@ -21,7 +21,7 @@
  * ================================================================================================
  * It is the PROTOCOL: the payload parsing, the frame shapes, the state machines and their verdicts,
  * with the transport handed in. That is what makes it testable without a device, and the tests hold
- * it to the byte sequences `../../../python-scripts/flash_mcu.py` and `../../../python-scripts/flash_ble_firmware.py`
+ * it to the byte sequences `../../../recovery-tools/flash_mcu.py` and `../../../recovery-tools/flash_ble_firmware.py`
  * already send — those two are the proven implementations and this is a translation of them.
  *
  * **IT HAS NEVER BEEN RUN FROM A BROWSER.** See `webapp/PLAN.md`.

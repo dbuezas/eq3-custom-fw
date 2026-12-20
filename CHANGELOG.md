@@ -103,7 +103,7 @@ Built on 2.00. Both the radio and the thermostat change.
 - **`flash.py` installs the newest release.** With two releases listed it would have picked the
   older one.
 - **The UART rescue reaches more radios:** one whose firmware crashes before its serial port starts
-  (`python-scripts/README.md` says how), and it needs no battery pull. Unplug the USB-serial adapter before restarting the thermostat
+  (`recovery-tools/README.md` says how), and it needs no battery pull. Unplug the USB-serial adapter before restarting the thermostat
   afterwards, or the radio stays in its rescue mode.
 
 ---

@@ -32,14 +32,14 @@ want to build your own integration or app.
 
 ## If the page cannot help
 
-[`python-scripts/`](python-scripts/README.md) flashes the same firmware from a computer, and reaches
+[`recovery-tools/`](recovery-tools/README.md) flashes the same firmware from a computer, and reaches
 the thermostat by wire when Bluetooth no longer answers.
 
 ```sh
-pip install -r python-scripts/requirements.txt
-python3 python-scripts/flash.py --list               # which thermostats are in range
-python3 python-scripts/flash.py <device>             # install the newest version, both chips
-python3 python-scripts/flash.py <device> --versions  # every version on offer
+pip install -r recovery-tools/requirements.txt
+python3 recovery-tools/flash.py --list               # which thermostats are in range
+python3 recovery-tools/flash.py <device>             # install the newest version, both chips
+python3 recovery-tools/flash.py <device> --versions  # every version on offer
 ```
 
 ## What each script is for
@@ -49,8 +49,9 @@ numbers live there, not here.
 
 | script | what it does |
 |---|---|
-| [`flash.py`](python-scripts/flash.py) | **This is the one.** Finds thermostats, and installs a version onto both chips in the right order with a safety check between them. Self-contained. |
-| [`ble_chip_via_uart.py`](python-scripts/ble_chip_via_uart.py) | Gets Bluetooth answering again when it has stopped. Needs a USB-UART adapter and the case open — **read its header first.** |
+| [`flash.py`](recovery-tools/flash.py) | **This is the one.** Finds thermostats, and installs a version onto both chips in the right order with a safety check between them. Self-contained. |
+| [`ble_chip_via_uart.py`](recovery-tools/ble_chip_via_uart.py) | Gets Bluetooth answering again when it has stopped. Needs a USB-UART adapter and the case open — **read its header first.** |
+| [`rescue_radio_over_ble.py`](recovery-tools/rescue_radio_over_ble.py) | Last resort when Bluetooth answers but asks for a PIN you cannot provide. Flashes the rescue radio over the air without pairing. Linux and root only — **read its header first.** |
 
 Updating firmware is `flash.py` and nothing else.
 
@@ -73,8 +74,8 @@ adapter to the 5-pin header marked **PRG2**. Pin numbers are as seen with that t
 stay connected.
 
 ```sh
-python3 python-scripts/ble_chip_via_uart.py dump -p /dev/ttyUSB0 -o backup.bin   # optional backup
-python3 python-scripts/ble_chip_via_uart.py recover -p /dev/ttyUSB0
+python3 recovery-tools/ble_chip_via_uart.py dump -p /dev/ttyUSB0 -o backup.bin   # optional backup
+python3 recovery-tools/ble_chip_via_uart.py recover -p /dev/ttyUSB0
 ```
 
 `recover` installs a rescue radio image. Then **unplug the adapter** (while it is connected the radio
@@ -83,6 +84,21 @@ does not start), take the batteries out and put them back, and install a normal 
 
 The rescue image always advertises, twice a second, and never asks for a PIN. It is only meant to get
 Bluetooth back, so replace it right away.
+
+## If Bluetooth answers but asks for a PIN you don't have
+
+This happens if the thermostat is running an eQ-3 stock radio that announces a PIN. Those stock
+radios ask to pair but do not enforce it, so you can flash the same rescue radio **over the air, with
+no pairing and no wire** — on Linux, as root:
+
+```sh
+pip install -r recovery-tools/requirements.txt
+sudo python3 recovery-tools/rescue_radio_over_ble.py <device>
+```
+
+It flashes the rescue radio, which never asks for a PIN. After that the thermostat is reachable with
+no pairing, so you finish normally in the app or with `flash.py`. On our own radios (2.00 and later)
+pairing is enforced for real, so the tool stops and says so — there it is neither useful nor needed.
 
 ## Two chips, one version
 

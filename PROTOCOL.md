@@ -58,7 +58,7 @@ encrypted. Two reasons:
 Section 5.7 is the update itself.
 
 **The radio's own firmware is a third service**, not a command on either characteristic — section 4
-lists it. So updating "both chips" means two different mechanisms, and `python-scripts/flash.py` is
+lists it. So updating "both chips" means two different mechanisms, and `recovery-tools/flash.py` is
 what knows the order.
 
 ---
@@ -786,7 +786,7 @@ leaves the PIN gate on, its default, so a reset unit is not left enforcing the p
 choice with their PIN gone. The new owner reads the fresh PIN off the glass. It also clears the
 settings 2.00 added. Stock's reset reaches neither.
 
-**Updating the firmware is not something to build from this section.** `python-scripts/flash.py` in
+**Updating the firmware is not something to build from this section.** `recovery-tools/flash.py` in
 this folder does both chips in one connection, in the right order, and checks the images first.
 Flashing the radio drops the link you are using, which is why the thermostat chip always goes first.
 
@@ -985,5 +985,5 @@ document is ambiguous:
 - **[`webapp/src/device/`](webapp/src/device/)** — TypeScript. `protocol.ts` has the UUIDs,
   `commands.ts` and `config.ts` build frames, `status.ts` and `schedule.ts` decode replies,
   `bthome.js` decodes the broadcast, `sealed.ts` is the encrypted channel.
-- **[`python-scripts/flash.py`](python-scripts/flash.py)** — Python, and the firmware update path
+- **[`recovery-tools/flash.py`](recovery-tools/flash.py)** — Python, and the firmware update path
   end to end.
