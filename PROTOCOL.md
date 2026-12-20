@@ -373,7 +373,7 @@ stating a mode.
 **Holiday mode carries an end date** in four further bytes: `40 8<sub> <day> <year> <half-hours>
 <month>`. The web app deliberately does not offer it — a mode that ends at a moment the client did
 not show is worse than no control — but it will show a thermostat that is in it. **That byte order is
-read out of the firmware and we have not sent one**, so test it before you trust it.
+read out of the firmware and I have not sent one**, so test it before you trust it.
 
 **`cmd 0x30` answers nothing. It is the only control command that does not.** A client waiting for
 the usual status reply will time out and report a command that worked as a failure. Read the effect
@@ -454,7 +454,7 @@ untouched, so every constraint is the client's.
 | `0x16` | 2.00 only | `16` | **Read every setting above in one command.** See below |
 
 **`0xe0` is a stock id whose stock handler cannot be reached** — so 2.00 took the id over. Sending it
-to a thermostat on eQ-3's firmware changes nothing. Why the handler is unreachable there, we do not
+to a thermostat on eQ-3's firmware changes nothing. Why the handler is unreachable there, I do not
 know; that it is, is read out of the machine code.
 
 **`0x11`, `0x13` and `0x14` answer with a STATUS reply, not a tagged one** — they are eQ-3's own
@@ -862,8 +862,8 @@ not because you would ever send one.
 | `0x60` | stock only | on eQ-3's: the same, with a trailing `0xE4`. 2.00 reclaimed it |
 | `0xe1` | stock only | on eQ-3's: blanks the display, shows code `0x14` for about 1.5 s, then redraws. 2.00 reclaimed it |
 
-**What those three were for, we do not know.** The descriptions above are read out of eQ-3's machine
-code — what the handlers do, not what they were meant for. We have no documentation from eQ-3, and
+**What those three were for, I do not know.** The descriptions above are read out of eQ-3's machine
+code — what the handlers do, not what they were meant for. I have no documentation from eQ-3, and
 none of the three writes any state you could use.
 
 **Do not confuse command id `0xff` with the factory test mode.** There is a dangerous `0xFF`, and it

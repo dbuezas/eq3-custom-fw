@@ -28,16 +28,15 @@ want to build your own integration or app.
 
 ## If the page can't help
 
-Reach for the **[`recovery-tools/`](recovery-tools/README.md)** folder when the page can't: no Chrome
-or Web Bluetooth, a screen-less machine, several thermostats in a row, a thermostat asking for a PIN
-you don't have, or a radio that stopped answering. It installs the same firmware from a computer and
-gets Bluetooth back when it is stuck. **[Its README](recovery-tools/README.md) has every step.**
+The **[`recovery-tools/`](recovery-tools/README.md)** folder installs the same firmware from a
+computer, and gets Bluetooth back when it stops answering or asks for a PIN you don't have. Its
+README says when to use each script, with every step.
 
 ## Afterwards
 
 A freshly flashed thermostat asks for the date and does nothing until it has one — no measuring, no
 heating, no broadcasts. Set it from the page, from eQ-3's own app, or from Home Assistant. That is
-normal and is not a failure.
+normal, not a failure.
 
 ## Warning
 
