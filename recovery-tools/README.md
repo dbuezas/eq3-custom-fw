@@ -1,11 +1,13 @@
 # The scripts
 
-Two programs. One installs firmware over Bluetooth; the other gets Bluetooth working again when it
-has stopped. Most people only ever need the first, and most people do not need either — the
-[web page](https://dbuezas.github.io/eq3-custom-fw/) does the same install with nothing to set up.
+Three programs. One installs firmware over Bluetooth; the other two get Bluetooth working again when
+it has stopped or locked you out. Most people only ever need the first, and most people do not need
+any — the [web page](https://dbuezas.github.io/eq3-custom-fw/) does the same install with nothing to
+set up.
 
 Reach for these when the page cannot help: no Chrome, no Bluetooth in the browser, a machine with no
-screen, several thermostats to do in a row, or a radio that no longer answers at all.
+screen, several thermostats to do in a row, a thermostat that asks for a PIN you don't have, or a
+radio that no longer answers at all.
 
 ## Setting up
 
@@ -118,6 +120,23 @@ script keeps retrying and continues once the board is dry.
 `python3 ble_chip_via_uart.py --help` lists the rest. **`flash` overwrites the whole chip including
 its Bluetooth address**, so use it only to restore a dump from that same thermostat; `flash-fw`
 writes only firmware and leaves the identity alone.
+
+## `rescue_radio_over_ble.py` — when Bluetooth answers but asks for a PIN you can't provide
+
+This is for a thermostat running an **eQ-3 stock radio** that announces a pairing PIN you don't have —
+no wire, no case opening. Those stock radios ask to pair but do not enforce it, so this flashes the
+rescue radio **over the air, without pairing** — on Linux, as root:
+
+```sh
+sudo python3 rescue_radio_over_ble.py <device>
+```
+
+It writes the same rescue radio the wire recovery installs — it never asks for a PIN — so afterwards
+the thermostat is reachable with no pairing and `flash.py` (or the web page) finishes the job. On our
+own radios (2.00 and later) pairing is enforced for real, so the tool stops with a clear message:
+there it is neither useful nor needed, and the normal recovery routes apply instead.
+
+**Linux and root only** — it takes a raw HCI socket and briefly takes the Bluetooth adapter down.
 
 ## If something goes wrong
 
