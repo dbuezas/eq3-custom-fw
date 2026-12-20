@@ -7,6 +7,10 @@ Built on 2.02. The thermostat changes; the radio changes only the version number
 - **Switching automatic open-window detection on or off no longer ends in an error.** The change was
   always saved, but the thermostat sent no reply, so the app and Home Assistant waited and then
   reported a failure.
+- **Switching to manual from the app or Home Assistant no longer jumps to another temperature a few
+  minutes later.** It now goes straight to the manual temperature, as the MODE button does, and shows
+  it at once. Choosing the comfort or eco temperature while in manual now sticks too. Both came from
+  eQ-3's original firmware.
 
 ---
 

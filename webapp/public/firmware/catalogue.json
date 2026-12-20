@@ -54,11 +54,11 @@
     {
       "version": "2.03",
       "mod": true,
-      "note": "Everything 2.02 does. Switching automatic open-window detection on or off now answers the app and Home Assistant.",
+      "note": "Everything 2.02 does. Switching automatic open-window detection on or off now answers the app and Home Assistant, and switching to manual from them no longer jumps to another temperature a few minutes later.",
       "stm8": {
         "file": "stm8-2.03.enc",
         "bytes": 34816,
-        "sha256": "29a52a1331300d2671d9f79211ed34028454f658335e1cfb1705eef4b47a53dd",
+        "sha256": "aa705a38cdbb03246434597233968fd71260d57fdf914aa65a646f149b98acdd",
         "expect": 203
       },
       "radio": {
