@@ -1,13 +1,15 @@
-# The scripts
+# Recovery tools
 
-Three programs. One installs firmware over Bluetooth; the other two get Bluetooth working again when
-it has stopped or locked you out. Most people only ever need the first, and most people do not need
-any — the [web page](https://dbuezas.github.io/eq3-custom-fw/) does the same install with nothing to
-set up.
+Most people need none of these: the [web page](https://dbuezas.github.io/eq3-custom-fw/) installs the
+same firmware with nothing to set up. Use them when the page cannot help: no Chrome, no Bluetooth in
+the browser, a machine with no screen, several thermostats in a row, a PIN you don't have, or a radio
+that no longer answers.
 
-Reach for these when the page cannot help: no Chrome, no Bluetooth in the browser, a machine with no
-screen, several thermostats to do in a row, a thermostat that asks for a PIN you don't have, or a
-radio that no longer answers at all.
+| script | for |
+|---|---|
+| [`flash.py`](#flashpy--install-firmware) | installing firmware |
+| [`ble_chip_via_uart.py`](#ble_chip_via_uartpy--when-bluetooth-stops-answering) | a radio that no longer answers, over a wire |
+| [`rescue_radio_over_ble.py`](#rescue_radio_over_blepy--when-bluetooth-answers-but-asks-for-a-pin-you-cant-provide) | a stock radio that asks for a PIN you don't have, over the air |
 
 ## Setting up
 
@@ -15,8 +17,8 @@ radio that no longer answers at all.
 pip install -r requirements.txt
 ```
 
-Python 3.9 or newer. On Linux you may need to be in the `dialout` group to use a serial adapter —
-log out and back in after adding yourself.
+Python 3.9 or newer. On Linux, a serial adapter may need you in the `dialout` group; log out and back
+in after adding yourself.
 
 ## `flash.py` — install firmware
 
@@ -27,32 +29,31 @@ python3 flash.py <device> --versions       # what is on offer
 python3 flash.py <device> --release 1.48   # go back to an original eQ-3 version
 ```
 
-`<device>` is whatever `--list` prints for that thermostat: a UUID on macOS, a MAC address on Linux.
-You can save a name for one in `~/.config/eq3-firmware-mod/devices.json` and use that instead.
+`<device>` is what `--list` prints for that thermostat: a UUID on macOS, a MAC address on Linux. You
+can give it a name in `~/.config/eq3-firmware-mod/devices.json` and use that instead.
 
-**It does both chips, in one connection, in the right order, and there is no option to do one.** A
-thermostat is two processors that have to agree about what they say to each other, so a version means
-both images or neither. Between the two it waits for the thermostat's own bootloader to confirm it
-took the image, and stops without touching the radio if it did not.
+**It always installs both chips, in one connection and in the right order.** A thermostat has two
+processors that must agree on how they talk to each other, so a version means both images or neither.
+After the thermostat's own image, it waits for the thermostat's bootloader to confirm it took it, and
+stops without touching the radio if it did not.
 
-A few minutes is normal. **The connection dropping at the very end is success, not failure** — the
-radio applies its image and restarts, which kills the link it was being flashed over.
+A few minutes is normal. **The connection dropping at the very end is success**: the radio restarts
+to apply its image, which ends the link it was flashed over.
 
-**Turn the thermostat's PIN off first**, in its Bluetooth menu. A thermostat that asks for a PIN
-does not let this script in, and the script stops after ten seconds saying so. Any stop is safe to
-retry: a half-sent update leaves the thermostat's bootloader and the radio's old image in place.
+**Turn the thermostat's PIN off first**, in its Bluetooth menu. If it asks for a PIN, the script
+cannot get in and stops after ten seconds saying so.
 
 Afterwards the thermostat asks for the date and does nothing until it has one. Set it from the page,
-from eQ-3's own app, or from Home Assistant. That is normal.
+from eQ-3's own app, or from Home Assistant.
 
 ## `ble_chip_via_uart.py` — when Bluetooth stops answering
 
-**Try this first.** Take the batteries out, put them back, then hold **BOOST** on the main screen
-until it reacts. Bluetooth can be switched off on the thermostat itself, and that button turns it
-back on. It costs a minute and no tools.
+**Try this first.** Take the batteries out and put them back, then hold **BOOST** on the main screen
+until it reacts. Bluetooth can be switched off on the thermostat itself, and that button turns it back
+on. It costs a minute and no tools.
 
-If the radio is still silent, this script talks to it down a wire instead. You need the case open and
-a USB-to-serial adapter on the board's **PRG2** header:
+If the radio is still silent, this script talks to it over a wire. Open the case and connect a
+USB-to-serial adapter to the board's **PRG2** header:
 
 | PRG2 pin | what it is | connect to |
 |---|---|---|
@@ -62,90 +63,90 @@ a USB-to-serial adapter on the board's **PRG2** header:
 | 4 | radio TX | adapter **RX** |
 | 5 | VCC | **nothing** |
 
-Hold the board so the `PRG2` text reads the right way up; pin 1 is then on the left. 115200 baud,
-8N1. **Do not wire pins 1 or 5** — the batteries power the board. An ST-Link on the SWIM header may
-stay connected.
+With the `PRG2` text the right way up, pin 1 is on the left. 115200 baud, 8N1. **Leave pins 1 and 5
+unconnected**: the batteries power the board. An ST-Link on the SWIM header may stay connected.
 
 ```sh
 python3 ble_chip_via_uart.py recover -p /dev/ttyUSB0
 ```
 
-**Nothing needs doing at the thermostat while it connects** — no battery pull, no power cycle. The
-script calls the chip's boot ROM until it answers.
+You don't need to do anything at the thermostat while it connects: the script keeps calling the
+radio's boot ROM until it answers.
 
-`recover` first saves the radio's whole memory to `eeprom_backup_<date>-<time>.bin`, then writes
-into the slot the chip is *not* running and checks every byte before switching to it, so a write that fails halfway leaves the chip booting what it had. Then unplug the wires,
-power-cycle the thermostat so the radio boots the new image, close the case, and `flash.py <device>`
-finishes the job over Bluetooth as normal. **Unplug the adapter before that power cycle**: while it is
-attached the radio stays in its boot ROM and never starts an image, so it looks as dark as before.
-
-The image it installs is built to be found: it advertises twice a second, and it advertises even if
-Bluetooth was switched off on the thermostat. It is meant to be replaced — run `flash.py` as soon as
-the radio answers.
-
-### When the script says the boot ROM never answered
-
-A radio image that crashes at start-up never switches on the serial port, so the script calls into
-silence. The chip can still be reached: its boot ROM reads a header from the radio's own memory chip
-at power-on, and **if that read fails it starts no firmware at all and waits on the serial port**.
-You make the read fail by holding one pad at ground for the moment of a reset. This recovered a
-radio whose image crashed before its serial port started.
-
-- **The pad is pin 22 of the radio module (BTM1), its SDA line.** Hold the board so the silkscreen
-  dot beside the module is top-left: that corner is pin 1. The pins run down the left side (1–12),
-  then left to right along the bottom (13–22). Pin 22 is the **last pad on the right of the bottom
-  row**, next to the corner pad. It has no trace or via, so you touch it at the module's edge with
-  a sewing needle.
-- **Wire the needle to ground (PRG2 pin 2).** Ground is safe here even if the needle slips: the
-  pads beside it are pin 21 (the same bus, which only ever pulls low) and pin 23 (ground).
-- **Reset the radio** by touching test pad **J2** (back of the board, one of the four gold pads
-  beside the `TA2` label) to ground for a moment, or by pulling the batteries.
+`recover` first saves the radio's whole memory to `eeprom_backup_<date>-<time>.bin`. Then it writes
+the slot the radio is *not* running and checks every byte before switching to it, so a write that
+fails halfway leaves the old image booting.
 
 Then:
 
-1. Start the script first; it waits up to five minutes for the ROM: `python3 ble_chip_via_uart.py recover -p <port>`.
-2. Press the needle on pin 22, reset the radio, keep the needle there for two seconds.
-3. When the script says the ROM answered, **lift the needle**. It waits until the memory chip reads
-   again, saves a backup of all of it, and only then writes.
+1. **Unplug the adapter.** While it is attached, the radio stays in its boot ROM and never starts the
+   new image, so it looks as dark as before.
+2. Power-cycle the thermostat and close the case.
+3. Run `flash.py <device>` to finish over Bluetooth.
 
-**Do everything in ONE run of the script.** Every run starts by calling the ROM with a reset
-command, and in this state that reset can reboot the radio into the crashed image, so a second run
-means the needle again. That is why `recover` saves its own backup rather than asking for `dump`
-first.
+The rescue image is built to be found: it advertises twice a second, even if Bluetooth was switched
+off on the thermostat. Replace it with `flash.py` as soon as the radio answers.
 
-**Do not use isopropanol near the module.** It carries flux under the module and makes SDA leak to
-ground while it dries: reads then return zeros for minutes at a time. If that has happened, the
-script keeps retrying and continues once the board is dry.
+### When the script says the boot ROM never answered
 
-`python3 ble_chip_via_uart.py --help` lists the rest. **`flash` overwrites the whole chip including
-its Bluetooth address**, so use it only to restore a dump from that same thermostat; `flash-fw`
-writes only firmware and leaves the identity alone.
+A radio image that crashes at start-up never turns on its serial port, so the script calls into
+silence. At power-on, the radio's boot ROM reads a header from the radio's memory chip, and **if that
+read fails, it starts no firmware and waits on the serial port**. You make the read fail by holding
+one pad at ground while the radio resets. This has recovered a radio whose image crashed before its
+serial port started.
+
+- **The pad is pin 22 of the radio module (BTM1), its SDA line.** Hold the board so the silkscreen dot
+  beside the module is top-left: that corner is pin 1. Pins 1–12 run down the left side, 13–22 left to
+  right along the bottom. Pin 22 is the **last pad on the right of the bottom row**, next to the corner
+  pad. It has no trace or via, so touch it at the module's edge with a sewing needle.
+- **Wire the needle to ground (PRG2 pin 2).** That is safe even if the needle slips: the pads beside
+  it are pin 21 (the same bus, which only ever pulls low) and pin 23 (ground).
+- **Reset the radio** by touching test pad **J2** to ground for a moment (back of the board, one of the
+  four gold pads beside the `TA2` label), or by pulling the batteries.
+
+Then:
+
+1. Start the script first; it waits up to five minutes for the ROM:
+   `python3 ble_chip_via_uart.py recover -p <port>`.
+2. Press the needle on pin 22, reset the radio, and keep the needle there for two seconds.
+3. When the script says the ROM answered, **lift the needle**. The script waits until the memory chip
+   reads again, saves a backup of all of it, and only then writes.
+
+**Do it all in ONE run of the script.** Every run starts by sending the ROM a reset, and in this state
+that reset can reboot the radio into the crashed image, so a second run needs the needle again. That
+is why `recover` saves its own backup instead of asking you to run `dump` first.
+
+**Don't use isopropanol near the module.** It carries flux under the module, and while it dries SDA
+leaks to ground, so reads return zeros for minutes at a time. If that happens, the script keeps
+retrying and continues once the board is dry.
+
+`python3 ble_chip_via_uart.py --help` lists the other commands. **`flash` overwrites the whole chip,
+Bluetooth address included**, so use it only to restore a dump from the same thermostat; `flash-fw`
+writes only the firmware and leaves the thermostat's identity alone.
 
 ## `rescue_radio_over_ble.py` — when Bluetooth answers but asks for a PIN you can't provide
 
-This is for a thermostat running an **eQ-3 stock radio** that announces a pairing PIN you don't have —
-no wire, no case opening. Those stock radios ask to pair but do not enforce it, so this flashes the
-rescue radio **over the air, without pairing** — on Linux, as root:
+For a thermostat with an **eQ-3 stock radio** that asks for a PIN you don't have. No wire and no
+opening the case: stock radios ask to pair but do not enforce it, so this flashes the rescue radio
+over the air without pairing. Linux only, as root:
 
 ```sh
 sudo python3 rescue_radio_over_ble.py <device>
 ```
 
-It writes the same rescue radio the wire recovery installs — it never asks for a PIN — so afterwards
-the thermostat is reachable with no pairing and `flash.py` (or the web page) finishes the job. On our
-own radios (2.00 and later) pairing is enforced for real, so the tool stops with a clear message:
-there it is neither useful nor needed, and the normal recovery routes apply instead.
+It installs the same rescue radio as the wire recovery, which never asks for a PIN, so `flash.py` or
+the web page can then finish the job. A radio running this firmware (2.00 or later) does enforce pairing;
+there the tool stops with a clear message, and the other routes apply.
 
-**Linux and root only** — it takes a raw HCI socket and briefly takes the Bluetooth adapter down.
+It needs root because it opens a raw HCI socket and briefly takes the Bluetooth adapter down.
 
 ## If something goes wrong
 
-**A failed transfer is not a dead device.** Both scripts check before they switch over, so a transfer
-that stops leaves the old firmware in place. Run it again.
+**A failed transfer is not a dead device.** `flash.py` and `ble_chip_via_uart.py` check before they
+switch over, so a transfer that stops leaves the old firmware in place. Run it again.
 
-The thermostat's own bootloader lives in a part of its memory that an update never touches, so an
-interrupted thermostat update still leaves a device that can be updated again — over the air, with no
-case opening.
+The thermostat's own bootloader sits in memory that an update never touches, so an interrupted
+thermostat update still leaves a device you can update again over the air, without opening the case.
 
-Each script's file starts with a long comment covering the details, the traps and the measured
-numbers. That is the reference; this page is the tour.
+Each script starts with a long comment with the details, the traps and the measured numbers. That is
+the reference; this page is the tour.
