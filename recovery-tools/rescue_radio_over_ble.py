@@ -89,7 +89,7 @@ def rescue_image():
     entry = json.load(open(os.path.join(FIRMWARE, "catalogue.json"))).get("rescue_radio")
     if not entry:
         sys.exit("no rescue image is staged in this folder.")
-    return image(entry)
+    return open(image(entry), "rb").read()    # image() checks the file and returns its PATH
 
 
 # --- HCI adapter control ---
