@@ -4,6 +4,9 @@
 
 Built on 2.02. Both the radio and the thermostat change.
 
+- **eQ-3's calor BT app can add the thermostat.** A new last entry in the thermostat's Bluetooth
+  menu, `calor BT pairing`, makes it look like an original thermostat until the phone has paired, for
+  at most 10 minutes. The README's "Pairing with the original app" has the steps.
 - **Switching automatic open-window detection on or off no longer ends in an error.** The change was
   always saved, but the thermostat sent no reply, so the app and Home Assistant waited and then
   reported a failure.

@@ -58,13 +58,13 @@
       "stm8": {
         "file": "stm8-2.03.enc",
         "bytes": 34816,
-        "sha256": "aa705a38cdbb03246434597233968fd71260d57fdf914aa65a646f149b98acdd",
+        "sha256": "93f23858713fb5b35c07c0f5017d45ec8848052f198bb3ce6ab1674670461f22",
         "expect": 203
       },
       "radio": {
         "file": "radio-2.03.bin",
-        "bytes": 28352,
-        "sha256": "86a05c133f9bf92d1feec176856318198c5a0fc4d6cf044ca33b4b41fde3bb7c",
+        "bytes": 28688,
+        "sha256": "f3eaed1479d8f8ca4d8ca1ecd4882ce4ef13585fd66529219752b2803a89e87a",
         "expect": "5.3"
       }
     },

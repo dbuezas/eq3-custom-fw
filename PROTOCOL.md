@@ -853,8 +853,8 @@ it only reads: `52 00 00 20 01` answers one byte on a development build and noth
 
 ### 5.9 Reserved — do not send
 
-All five are eQ-3's ids. They are listed because an id claimed here is an id nothing else may take,
-not because you would ever send one.
+All but `0x25` are eQ-3's ids. They are listed because an id claimed here is an id nothing else may
+take, not because you would ever send one.
 
 | id | firmware | why it is listed |
 |---|---|---|
@@ -876,6 +876,7 @@ type, and that arm is live. Command id `0xff` above is unrelated and does nothin
 firmware.
 | `0xff` | stock + 2.00 | dead on both — rejected by the length gate before it is dispatched |
 | `0x90` | stock + 2.00 | internal on both — the radio hands the pairing PIN up to the thermostat with it |
+| `0x25` | 2.03 only | the radio tells the thermostat that the calor BT pairing mode has ended, so the PIN leaves the display. A phone can send it too; it only takes the PIN screen down early |
 
 ---
 
