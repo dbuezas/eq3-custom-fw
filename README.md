@@ -59,6 +59,11 @@ The display goes back to normal when the pairing is done. The entry also ends by
 minutes, and any key on the thermostat ends it at once. While it runs, the thermostat sends no
 BTHome broadcasts and shows the original firmware's version (4.6) to everything that connects.
 
+**Keep everything else away from the thermostat while you do this.** The first device that pairs
+ends the entry, whichever device it is. Home Assistant, a Bluetooth proxy (ESPHome or another one)
+and any other app that connects to the thermostat can take the pairing before the calor BT app gets
+to it. Turn them off, or move them out of range, until the app has added the thermostat.
+
 ## Warning
 
 This is unofficial firmware, written by reading eQ-3's. It is not from eQ-3, not supported by them,

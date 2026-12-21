@@ -876,7 +876,7 @@ type, and that arm is live. Command id `0xff` above is unrelated and does nothin
 firmware.
 | `0xff` | stock + 2.00 | dead on both — rejected by the length gate before it is dispatched |
 | `0x90` | stock + 2.00 | internal on both — the radio hands the pairing PIN up to the thermostat with it |
-| `0x25` | 2.03 only | internal — the radio tells the thermostat that the calor BT pairing mode has ended, so the PIN leaves the display |
+| `0x25` | 2.03 only | the radio tells the thermostat that the calor BT pairing mode has ended, so the PIN leaves the display. A phone can send it too; it only takes the PIN screen down early |
 
 ---
 
