@@ -2,7 +2,7 @@
 
 ## 2.03 — this firmware
 
-Built on 2.02. The thermostat changes; the radio changes only the version number it reports.
+Built on 2.02. Both the radio and the thermostat change.
 
 - **Switching automatic open-window detection on or off no longer ends in an error.** The change was
   always saved, but the thermostat sent no reply, so the app and Home Assistant waited and then
@@ -11,6 +11,9 @@ Built on 2.02. The thermostat changes; the radio changes only the version number
   minutes later.** It now goes straight to the manual temperature, as the MODE button does, and shows
   it at once. Choosing the comfort or eco temperature while in manual now sticks too. Both came from
   eQ-3's original firmware.
+- **A Home Assistant Bluetooth proxy that knew the thermostat before its first upgrade to 2.x keeps
+  working.** It used to fail every request with "Invalid handle" until its saved copy of the
+  thermostat's Bluetooth layout was cleared. Now the old layout keeps working.
 
 ---
 
