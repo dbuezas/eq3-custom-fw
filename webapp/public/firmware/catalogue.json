@@ -63,8 +63,8 @@
       },
       "radio": {
         "file": "radio-2.03.bin",
-        "bytes": 28688,
-        "sha256": "f3eaed1479d8f8ca4d8ca1ecd4882ce4ef13585fd66529219752b2803a89e87a",
+        "bytes": 28096,
+        "sha256": "3edbf34651a6650bf63eed0046a120c62395fc94d5dc7fe4572e14bfdcc53daf",
         "expect": "5.3"
       }
     },
