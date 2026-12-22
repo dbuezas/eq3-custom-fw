@@ -35,6 +35,11 @@ Built on 2.02. Both the radio and the thermostat change.
 - **The summer-time page shows `On` or `OFF` after you press BOOST**, not `tAr0` or `tAr1`. The setting
   itself was always saved right.
 - **A short remote press of COMFORT works.** Only a longer one did.
+- **Below 0 °C the valve opens fully, as it should.** The thermostat read such a room as about 2180 °C
+  and closed the valve. It now shows and sends the right temperature: `c-0.5`, and whole degrees from
+  -10 °C on. This came from eQ-3's original firmware.
+- **After a boost that was switched on twice from the app or Home Assistant, the valve goes back to
+  where it was.** It stayed at the boost's opening for up to two minutes. eQ-3's firmware does it too.
 
 ---
 
