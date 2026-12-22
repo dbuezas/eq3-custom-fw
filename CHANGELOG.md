@@ -22,6 +22,14 @@ Built on 2.02. Both the radio and the thermostat change.
   thermostat's Bluetooth layout was cleared. Now the old layout keeps working.
 - **The factory reset in the thermostat's own menu now restarts cleanly.** Since 2.00 it ran random
   memory for a moment before the restart. The reset from the app was not affected.
+- **A battery change can no longer make the thermostat forget all paired phones.** Since 2.00 a value
+  it did not clear at power-up could trigger that by chance.
+- **The `InS` screen no longer drains the battery** after you turn the wheel there or press BOOST
+  during `AdA`.
+- **Switching the sensor broadcast back on sends the current values at once.** Home Assistant could get
+  old ones for about a minute.
+- **On the descaling settings page, one BOOST press answers one question.** Pressed while the page's
+  name was still scrolling, it also changed the low-battery setting about ten seconds later.
 
 ---
 
