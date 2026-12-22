@@ -258,6 +258,8 @@ async def main():
     finally:
         print(f"\nBringing hci{hci_idx} back up...")
         hci_up(hci_idx)
+        # The adapter can come back up while BlueZ still reports it as unpowered (#27).
+        print("If Bluetooth stays off, run: bluetoothctl power on")
 
 
 asyncio.run(main())
