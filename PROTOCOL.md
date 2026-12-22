@@ -300,9 +300,14 @@ fault screen — F1, F2, F3 — answers on 2.01 and later. On 2.00 it stops answ
 after the code appears, until somebody presses BOOST.)
 
 **A command does not change the screen the thermostat is on, unless that is its normal screen.**
-Taken during a settings menu, the valve adaptation (`InS`, `AdA`) or a fault screen, it is applied
-and answered as usual, and the normal screen shows the result once the thermostat is back on it
-(2.01 and later).
+Taken during a settings menu, it is applied and answered as usual, and the normal screen shows the
+result once the thermostat is back on it (2.01 and later).
+
+**Until the valve is fitted, some commands are refused.** While the clock is unset, during the
+adaptation (`InS`, `AdA`) and on a fault screen, these answer `02 80` and change nothing: `0x10`,
+`0x11`, `0x13`, `0x14`, `0x30`, `0x40`, `0x41`, `0x43`, `0x44`, `0x45`, `0x80` and `0xe0`. Send them
+again once `ui state` is 4. All others work, `0x03` (set the clock) and the reads included. A
+command that arrives damaged gets the same answer, so repeat it once before you conclude anything.
 
 **The room temperature is not in the status reply.** Only the target is. The measured room
 temperature reaches a client through the broadcast and nowhere else on this channel.
@@ -431,10 +436,10 @@ So setting a whole week is **one** command, and loading a week is **seven reads*
 reads `20 09` once and calls it "the week" shows one day's programme as all seven. A group read also
 echoes back the group byte you sent, not the day the data came from.
 
-**A written programme does not take effect until the next switch point.** In auto mode, writing a
-flat 23 °C week leaves the current target where it was. The programme is stored immediately and
-consulted at the day's next change. A client that says "sent" without saying that is describing a
-device that appears to have ignored it.
+**A written programme is followed from the next full minute, except on a day with one temperature.**
+It is stored immediately, and in auto mode the thermostat looks it up when the minute changes. But if
+the first slot of today already ends at 24:00, today's target stays where it was until midnight, so a
+flat 23 °C week seems ignored. To apply it at once, send `40 40` (manual) and then `40 00` (auto).
 
 **The firmware validates nothing here.** Temperatures are masked and times are copied through
 untouched, so every constraint is the client's.
@@ -964,7 +969,7 @@ checklist.
 | A stock id behaves differently | The id is stock; the behaviour may not be. `0x30`, `0x13` and `0xf0` each changed in 2.00 |
 | An update dies at the first chunk, every time | `a1 11` was counted as a chunk verdict. It is a per-packet receipt; the stream is one reply out of step |
 | A rejected chunk | Resend that chunk. It does not cost you the image — the bootloader never advanced past it |
-| A written schedule does nothing | It applies at the next switch point, not on receipt |
+| A written schedule does nothing | It applies at the next full minute, and a day with a single temperature only at midnight. `40 40` and then `40 00` applies it at once |
 | `20 09` returns one day | Group reads select which day answers. A week is seven reads |
 | A week write loses a slot | There are always seven; repeat the last temperature at 24:00 |
 | The serial is gibberish | Subtract `0x30` from every byte, and take ten, not eleven |
