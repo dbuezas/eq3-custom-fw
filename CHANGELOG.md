@@ -30,6 +30,11 @@ Built on 2.02. Both the radio and the thermostat change.
   old ones for about a minute.
 - **On the descaling settings page, one BOOST press answers one question.** Pressed while the page's
   name was still scrolling, it also changed the low-battery setting about ten seconds later.
+- **The Bluetooth, screens and buttons settings pages stay open while you use them.** They closed about
+  a minute after you opened them, whatever you were doing.
+- **The summer-time page shows `On` or `OFF` after you press BOOST**, not `tAr0` or `tAr1`. The setting
+  itself was always saved right.
+- **A short remote press of COMFORT works.** Only a longer one did.
 
 ---
 
