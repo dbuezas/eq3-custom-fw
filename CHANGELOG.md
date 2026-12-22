@@ -20,6 +20,8 @@ Built on 2.02. Both the radio and the thermostat change.
 - **A Home Assistant Bluetooth proxy that knew the thermostat before its first upgrade to 2.x keeps
   working.** It used to fail every request with "Invalid handle" until its saved copy of the
   thermostat's Bluetooth layout was cleared. Now the old layout keeps working.
+- **The factory reset in the thermostat's own menu now restarts cleanly.** Since 2.00 it ran random
+  memory for a moment before the restart. The reset from the app was not affected.
 
 ---
 
