@@ -15,6 +15,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import {
+  HOW_TO_GO_ON,
   VERIFY_DROP_MEANS,
   catalogueUrl,
   checkImage,
@@ -278,6 +279,7 @@ export function FirmwareInstall() {
     // sitting in its bootloader making no progress while a dialog waited on the phone.
     const ready = await prepareForFlash()
     const fail = (error: string) => setJob((r) => (r ? { ...r, phase: 'error', error } : r))
+    if (!ready.connected) return fail(`there is no connection to the thermostat. ${HOW_TO_GO_ON}`)
     if (!ready.paired) {
       // ON A MAC THIS IS THE STOCK RADIO, NOT PAIRING — the same refused subscribe `NotAnswering`
       // explains, and a Mac cannot answer a pairing request anyway. The pairing text below sent a

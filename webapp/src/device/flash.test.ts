@@ -1,9 +1,8 @@
 /**
  * The two flashing protocols, held to the PROVEN implementations.
  *
- * `../../../recovery-tools/flash_mcu.py` and `../../../recovery-tools/flash_ble_firmware.py` have put firmware on real
- * devices many times; this module is a translation of them, so the numbers below were taken by
- * running those tools' own functions over the repo's own images rather than derived here. If the
+ * `../../../recovery-tools/flash.py` has put firmware on real devices many times, so the numbers below
+ * were taken by running its own functions over the repo's own images rather than derived here. If the
  * two disagree, this one is wrong.
  *
  * WHY THIS IS TESTED HARDER THAN ANYTHING ELSE IN THE APP: a wrong byte in a control channel gets a
@@ -17,19 +16,23 @@ import {
   OTA_START,
   catalogueUrl,
   checkImage,
+  chunkCrc,
   chunkPackets,
   chunkVerdict,
   crc32Wiced,
+  fillerFor,
   imageUrl,
   otaPrepare,
   otaVerify,
   parseChunks,
+  sendThermostat,
   sha256Hex,
   unhexPayload,
+  type Wire,
 } from './flash'
 
 test('the WICED CRC32 matches the Python flasher on the repo’s own images', () => {
-  // Both taken from `flash_ble_firmware.crc32_wiced` over the committed files.
+  // Both taken from `flash.py`'s `crc32_wiced` over the committed files.
   expect(crc32Wiced(new Uint8Array(0))).toBe(0)
   // A short vector first, so a failure says whether the algorithm or the file is wrong.
   expect(crc32Wiced(new Uint8Array([0x00]))).toBe(0xd202ef8d)
@@ -71,15 +74,188 @@ test('the sequence number counts packets within the chunk, from zero', () => {
   expect(packets.map((p) => p[1])).toEqual([0, 1, 2])
 })
 
-test('ONLY 22, 33 and 44 are chunk verdicts — a stale frame is not one', () => {
+test('the four answers to a chunk, and the two frames that are none', () => {
   const b = (...x: number[]) => new Uint8Array(x)
   expect(chunkVerdict(b(0xa1, 0x22))).toBe('ok')
   expect(chunkVerdict(b(0xa1, 0x33))).toBe('nack')
   expect(chunkVerdict(b(0xa1, 0x44))).toBe('finished')
-  // The two that desync a stream if they are taken for an answer.
+  expect(chunkVerdict(b(0xa0, 0x11))).toBe('first')
   expect(chunkVerdict(b(0xa1, 0x11))).toBeNull() // a per-PACKET receipt
-  expect(chunkVerdict(b(0xa0, 0x11))).toBeNull() // a stale enter-bootloader reply
   expect(chunkVerdict(b(0x02, 0x80))).toBeNull() // the periodic status push
+})
+
+/**
+ * A thermostat of three chunks that answers from a list. `null` is an answer that gets lost, `'cut'` a
+ * connection that drops. The clock is the test's own, so a minute of asking takes no time.
+ */
+function fake(answers: (number[] | null | 'cut' | 'refused')[]) {
+  let t = 0
+  let up = true
+  let inbox: Uint8Array[] = []
+  const sent: string[] = []
+  const heard = (a: number[] | null | 'cut' | 'refused' | undefined) => {
+    if (a === 'refused') throw new Error('GATT operation failed for unknown reason')
+    if (a === 'cut') {
+      up = false
+      throw new Error('GATT Server is disconnected')
+    }
+    if (a) inbox.push(new Uint8Array(a))
+  }
+  const wire: Wire = {
+    write: async (b) => {
+      if (!up) throw new Error('GATT Server is disconnected')
+      const what = b[0] === 0xa0 ? 'A0' : b[4] ? `chunk ${b[4]}` : 'filler'
+      sent.push(what === 'A0' ? what : `${what} at ${Math.round(t / 1000)} s`)
+      heard(answers.shift())
+    },
+    reply: async (ms) => {
+      const b = inbox.shift()
+      if (!b) t += ms
+      return b ?? null
+    },
+    forget: () => void (inbox = []),
+    wait: async (ms) => void (t += ms),
+    now: () => t,
+    up: () => up,
+  }
+  return { wire, sent }
+}
+const IN = [0xa0, 0x11]
+const OK = [0xa1, 0x22]
+const BAD = [0xa1, 0x33]
+const END = [0xa1, 0x44]
+const THREE = new Uint8Array([0, 1, 1, 0, 1, 2, 0, 1, 3])
+const send = (w: Wire) => sendThermostat(w, THREE, () => {}, () => {})
+
+test('a clean transfer is each chunk once', async () => {
+  const f = fake([IN, OK, OK, END])
+  await send(f.wire)
+  expect(f.sent).toEqual(['A0', 'chunk 1 at 2 s', 'chunk 2 at 2 s', 'chunk 3 at 2 s'])
+})
+
+test('A LOST ANSWER IS NOT A REASON TO REPEAT THE CHUNK: a filler finds out, and the next one follows', async () => {
+  const f = fake([IN, OK, null, BAD, END])
+  await send(f.wire)
+  // 2 s after A0, 3 s without an answer.
+  expect(f.sent).toEqual([
+    'A0', 'chunk 1 at 2 s', 'chunk 2 at 2 s', 'filler at 5 s', 'chunk 3 at 5 s',
+  ])
+})
+
+test('FILLERS STAND IN FOR MISSING PACKETS, and how many it took says whether the chunk arrived', async () => {
+  // One chunk of three packets; the fake counts them as the bootloader does, 14 bytes at a time.
+  const image = new Uint8Array(42).fill(7)
+  image.set([0, 40])
+  for (const lost of [0, 1, 2]) {
+    let have = 0
+    let need = 3
+    let whole = true
+    let t = 0
+    let refuse = lost > 0
+    const inbox: Uint8Array[] = []
+    const sent: string[] = []
+    const w: Wire = {
+      write: async (b) => {
+        if (b[0] === 0xa0) return void inbox.push(new Uint8Array(IN))
+        const filler = b[15] === 0
+        if (refuse && b[1] === 3 - lost) {
+          refuse = false
+          throw new Error('GATT operation failed for unknown reason')
+        }
+        sent.push(filler ? 'filler' : `packet ${b[1]}`)
+        if (!have++) need = Math.ceil(((b[2]! << 8) + b[3]! + 2) / 14)
+        whole &&= !filler
+        if (have < need) return
+        inbox.push(new Uint8Array(whole ? END : BAD))
+        have = 0
+        whole = true
+      },
+      reply: async (ms) => {
+        const b = inbox.shift()
+        if (!b) t += ms
+        return b ?? null
+      },
+      forget: () => void (inbox.length = 0),
+      wait: async (ms) => void (t += ms),
+      now: () => t,
+      up: () => true,
+    }
+    await sendThermostat(w, image, () => {}, () => {})
+    expect(sent.filter((s) => s === 'filler')).toHaveLength(lost)
+    expect(sent.slice(-3)).toEqual(['packet 0', 'packet 1', 'packet 2'])
+    expect(t).toBeLessThan(5_000)
+  }
+})
+
+test('A FILLER NEVER MAKES A CHUNK GOOD BY CHANCE: one that would is not used', () => {
+  // Three packets. The last one is chosen so that a filler of zeros completes the first two to a
+  // chunk with a right checksum: its last two bytes are the checksum of everything before them.
+  let made: Uint8Array | null = null
+  for (let n = 0; !made && n < 200_000; n++) {
+    const c = new Uint8Array(42)
+    c.set([0, 40, n >> 16, n >> 8, n])
+    c.set([0, 40], 28)
+    if (chunkCrc(c) === 0) made = c
+  }
+  expect(made).not.toBeNull()
+  const filler = fillerFor(made!)
+  expect(filler.slice(0, 2)).toEqual([0, 40])
+  expect(filler.slice(2)).not.toEqual(Array(12).fill(0))
+  expect(chunkCrc([...made!.slice(0, 28), ...filler])).not.toBe(0)
+})
+
+test('what a filler cannot put right ends it, and says what to do', async () => {
+  const f = fake([IN, OK, null, null])
+  await expect(send(f.wire)).rejects.toThrow(/no answer to chunk 2 of 3.*Leave the batteries in/)
+  expect(f.sent.filter((s) => s === 'A0')).toHaveLength(1)
+})
+
+test('a refused write is not a lost connection', async () => {
+  const f = fake([IN, OK, 'refused', BAD, OK, END])
+  await send(f.wire)
+  expect(f.sent.map((s) => s.split(' at')[0])).toEqual([
+    'A0', 'chunk 1', 'chunk 2', 'filler', 'chunk 2', 'chunk 3',
+  ])
+})
+
+test('a damaged chunk is sent again once', async () => {
+  const f = fake([IN, OK, BAD, OK, END])
+  await send(f.wire)
+  expect(f.sent.map((s) => s.split(' at')[0])).toEqual(['A0', 'chunk 1', 'chunk 2', 'chunk 2', 'chunk 3'])
+})
+
+test('"send the first one" is answered with the first one, and without a new A0', async () => {
+  const f = fake([IN, OK, IN, OK, OK, END])
+  await send(f.wire)
+  expect(f.sent.map((s) => s.split(' at')[0])).toEqual([
+    'A0', 'chunk 1', 'chunk 2', 'chunk 1', 'chunk 2', 'chunk 3',
+  ])
+})
+
+test('"finished" before the last chunk is the old firmware, not the end', async () => {
+  await expect(send(fake([IN, OK, END]).wire)).rejects.toThrow(/restarted at chunk 2/)
+})
+
+test('AN UPDATE THAT BROKE OFF MAY STILL BE OPEN: "ready" is no proof, the first chunk is', async () => {
+  const f = fake([IN, BAD, IN, OK, OK, END])
+  await send(f.wire)
+  // 2 s after A0, 35 s of silence, 2 s after the second A0.
+  expect(f.sent.slice(0, 4)).toEqual(['A0', 'chunk 1 at 2 s', 'A0', 'chunk 1 at 39 s'])
+  await expect(send(fake([IN, BAD, IN, BAD]).wire)).rejects.toThrow(/did not take the first chunk/)
+})
+
+test('A LOST CONNECTION ENDS IT: starting again is up to the person', async () => {
+  const f = fake([IN, OK, 'cut'])
+  await expect(send(f.wire)).rejects.toThrow(/the connection was lost.*Leave the batteries in/)
+  expect(f.sent.at(-1)).toMatch(/chunk 2/)
+})
+
+test('A0 is asked for a minute before it gives up, and it does give up on a thermostat that never takes a chunk', async () => {
+  const deaf = fake([])
+  await expect(send(deaf.wire)).rejects.toThrow(/did not answer for a minute/)
+  expect(deaf.sent).toHaveLength(15)
+  const broken = fake(Array.from({ length: 40 }, () => IN))
+  await expect(send(broken.wire)).rejects.toThrow(/started over 3 times/)
 })
 
 test('the radio’s three control frames are little-endian, as its stack reads them', () => {

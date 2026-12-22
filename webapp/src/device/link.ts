@@ -68,17 +68,14 @@ import { isPanel, panelBytes } from './panel'
 import { decodeStatus, isStatus, setDateTime, type Status } from './status'
 import { TEST_DEVICE, TEST_MODE, testReply } from './testMode'
 import {
-  ENTER_OTA,
   OTA_CHUNK,
   OTA_START,
   WS_STATUS,
-  chunkPackets,
-  chunkVerdict,
   crc32Wiced,
-  isOtaMode,
   otaPrepare,
   otaVerify,
-  parseChunks,
+  sendThermostat,
+  type FlashProgress,
 } from './flash'
 import {
   APP_INFO_CH,
@@ -2232,12 +2229,12 @@ export async function provokePairing(): Promise<boolean> {
  * → true when the protected path answers. False means still not reachable, and the caller should
  * say so and offer to try again rather than starting a transfer that cannot finish.
  */
-export async function prepareForFlash(): Promise<{ paired: boolean; radioReady: boolean }> {
+export async function prepareForFlash(): Promise<{ connected: boolean; paired: boolean; radioReady: boolean }> {
   // Captured here rather than read again inside the queued closure: by the time that runs the link
   // may have been torn down by a disconnect, and this is the server the caller asked about.
   const l = active()
   const server = l?.device.gatt
-  if (!l || !server?.connected) return { paired: false, radioReady: false }
+  if (!l || !server?.connected) return { connected: false, paired: false, radioReady: false }
   // THE PROBE IS A SUBSCRIBE, NOT A QUESTION `[owner]` `[manually verified]`. Asking the thermostat
   // for its version and reading silence as "not paired" is wrong in exactly the state that most
   // needs flashing: a device left in its bootloader by an interrupted transfer answers no commands
@@ -2256,14 +2253,14 @@ export async function prepareForFlash(): Promise<{ paired: boolean; radioReady: 
       if (i) await new Promise((r) => setTimeout(r, 2000))
       paired = await subscribeReplies(l, io)
     }
-    if (!paired) return { paired: false, radioReady: false }
+    if (!paired) return { connected: server.connected, paired: false, radioReady: false }
     try {
       // RE-READ AFTER PAIRING, not before — see the header.
       await learnChipVersion(l, io, server)
     } catch {
       /* it reports itself through radioFlashableFor, which is what is returned below */
     }
-    return { paired: true, radioReady: jotai.get(radioFlashableFor(l.id)) }
+    return { connected: true, paired: true, radioReady: jotai.get(radioFlashableFor(l.id)) }
   })
 }
 
@@ -2514,12 +2511,6 @@ export async function settledRow(id: string | null = deviceId()): Promise<Thermo
  * would be invented.
  */
 
-/** How a driver says where it got to. `done`/`total` are bytes; `note` is for the log, not the bar. */
-export type FlashProgress = (done: number, total: number, note?: string) => void
-
-/** Chunk retries before giving up, matching `flash_mcu.py`. A NACK is ordinary; a run of them is not. */
-const CHUNK_RETRIES = 3
-
 /* ---- the frame inbox a flash reads from ---------------------------------------------------------
  * Ordinary commands match a reply by PREDICATE, because several producers share the link and each
  * has to pick out its own answer. A flash is the opposite: it owns the link for the whole transfer
@@ -2582,7 +2573,7 @@ async function writePlain(l: Link, io: Io, bytes: ArrayLike<number>) {
  *
  * **THE INTERVAL IS NOT SPENT ONCE PER PACKET, so the figures below may not be read as one round
  * trip each** `[manually verified]`. Measured on this Mac: that same payload transferred in 60.7 s,
- * which is 23.5 ms a packet -- less than half the 52 ms interval below. `../../../recovery-tools/flash_mcu.py`
+ * which is 23.5 ms a packet -- less than half the 52 ms interval below. `../../../recovery-tools/flash.py`
  * bursts a chunk's packets and reads one reply per chunk, so the device's acknowledgements come back
  * without the host waiting on each. What sets the pace between the interval and the wire is not
  * settled, and the radio figures below have not been re-measured against it.
@@ -2638,114 +2629,35 @@ async function otaControl(
  * optimisation — and only the CHUNK gets a verdict frame back. (The device does answer every packet
  * underneath that; see the connection-interval block above `otaControl` for what that costs.)
  *
- * **STALE FRAMES ARE DRAINED BEFORE THE FIRST CHUNK.** An aborted earlier transfer leaves replies in
- * flight, and one arriving mid-stream is read as this chunk's verdict; every later chunk is then
- * judged by its predecessor's reply and the stream desyncs into NACKs no retry can clear. That is
- * reachable by an ordinary user — an OTA that dies mid-way is a thing that happens — and it presents
- * as a device that is bricked when it is perfectly healthy.
+ * What is sent when, and what happens after a lost packet, is `sendThermostat` in `flash.ts`. A lost
+ * connection ends the transfer.
  *
- * Returns when the device says `a1 44` (finished). It then reboots on its own, which drops the link
- * from the thermostat's side only; the radio the connection actually terminates on is untouched.
+ * Returns when the device has the whole image. It then reboots on its own, which touches nothing on
+ * the radio the connection terminates on.
  */
 export function flashThermostat(payload: Uint8Array, onProgress: FlashProgress): Promise<void> {
   const l = active()
   if (!l) return Promise.reject(new Error('not connected'))
   // THE LOCK IS TAKEN ONCE, FOR THE WHOLE TRANSFER — the `W14` header and `Io` say why.
   return withLink(l, async (io) => {
-    if (!l.cmdCh) throw new Error('not connected')
-    const chunks = parseChunks(payload)
-    if (!chunks.length) throw new Error('that payload has no chunks in it — is it the right file?')
-
     l.flashing = true
     try {
-    drain(l)
-    onProgress(0, payload.length, 'asking the thermostat to enter its bootloader')
-    // ASKED MORE THAN ONCE, because an INTERRUPTED transfer is a state a person can reach `[owner]`:
-    // a thermostat still sitting in its bootloader from a previous run is exactly the device that
-    // needs this to work, and on a single attempt one unanswered request ends the whole thing. It
-    // also times out and reboots on its own, so a few tries spread over half a minute cover both the
-    // device that answers late and the one that is about to come back.
-    let entered = false
-    for (let attempt = 0; attempt < 3 && !entered; attempt++) {
-      await writePlain(l, io, ENTER_OTA)
-      for (const deadline = Date.now() + 10_000; Date.now() < deadline; ) {
-        const r = await collect(l, 10_000)
-        if (!r) break
-        if (isOtaMode(r)) { entered = true; break }
-      }
-    }
-    if (!entered) {
-      throw new Error(
-        'the thermostat did not answer the request to enter its bootloader. If a previous attempt ' +
-          'was interrupted it may still be in there and busy — it gives up and restarts by itself ' +
-          'after a minute or two, so wait for its display to come back and try again.',
+      await sendThermostat(
+        {
+          write: (bytes) => writePlain(l, io, bytes),
+          reply: (ms) => collect(l, ms),
+          forget: () => drain(l),
+          wait: (ms) => new Promise((r) => setTimeout(r, ms)),
+          now: Date.now,
+          up: () => !l.dead,
+        },
+        payload,
+        onProgress,
+        log,
       )
-    }
-
-    // Drain whatever an aborted earlier transfer left in flight, so it cannot be taken for a verdict.
-    for (;;) if (!(await collect(l, 2000))) break
-
-    // TIMED FROM THE FIRST CHUNK, so the achieved rate can be READ rather than guessed at. One run
-    // measured 87 B/s and the next was about twice that, on the same code and the same phone
-    // `[owner]`, and we have no explanation -- the write mode is identical and the flash order puts
-    // this half on a fresh connection. Two numbers per run in the log is what turns that into
-    // something answerable instead of an impression.
-    const began = Date.now()
-    let sent = 0
-    for (const [i, chunk] of chunks.entries()) {
-      let ok = false
-      for (let attempt = 0; attempt <= CHUNK_RETRIES && !ok; attempt++) {
-        drain(l)
-        // A FAILED WRITE RETRIES THE CHUNK; IT DOES NOT END THE TRANSFER `[owner]`. A run died on
-        // "GATT operation failed for unknown reason" part-way through: let out of this function, a
-        // single refused write throws away everything already delivered and leaves the thermostat in
-        // its bootloader. Re-sending a chunk is already safe, since the device is asked for a verdict
-        // on each one.
-        try {
-          for (const pkt of chunkPackets(chunk)) await writePlain(l, io, pkt)
-        } catch (e) {
-          log(`firmware: a write failed on chunk ${i} (${why(e)}) — resending it`)
-          await new Promise((r) => setTimeout(r, 300))
-          continue
-        }
-        // Only a1 22 / a1 33 / a1 44 is an answer to THIS chunk; anything else is ignored and we
-        // keep listening, which is what `chunkVerdict` returning null means.
-        for (;;) {
-          const r = await collect(l, 10_000)
-          if (!r) break // nothing more is coming; fall through to the retry
-          const v = chunkVerdict(r)
-          if (v === 'ok') { ok = true; break }
-          if (v === 'finished') {
-            // The usual ending, so it carries the timing too -- the other one is the fallback.
-            log(
-              `firmware: thermostat ${payload.length} B in ` +
-                `${Math.round((Date.now() - began) / 1000)} s ` +
-                `(${Math.round(payload.length / ((Date.now() - began) / 1000))} B/s)`,
-            )
-            onProgress(payload.length, payload.length, 'the thermostat has the whole image')
-            return
-          }
-          if (v === 'nack') break // retry this chunk
-        }
-      }
-      if (!ok) throw new Error(`the thermostat refused chunk ${i + 1} of ${chunks.length}`)
-      sent += chunk.length
-      onProgress(sent, payload.length)
-    }
-    // Every chunk went and no `a1 44` came. The device usually reboots anyway on the last one, so
-    // this is reported rather than called a failure — the version read afterwards is what decides.
-    log(
-      `firmware: thermostat ${payload.length} B in ${Math.round((Date.now() - began) / 1000)} s ` +
-        `(${Math.round(payload.length / ((Date.now() - began) / 1000))} B/s)`,
-    )
-    onProgress(payload.length, payload.length, 'all chunks delivered; waiting for it to restart')
     } finally {
-      // **THE FLAG AND THE INBOX BELONG TO THIS LINK, so clearing them is unconditional.** A new
-      // link is a new object, so there is nothing of anybody else's here to clear. Held module-wide
-      // they would not be: this transfer can still be unwinding — its reply wait alone can be parked
-      // for ten seconds — while a transfer on a NEW link is under way, and the clear would turn off
-      // that run's frame routing and empty its inbox, presenting as a fresh transfer refused at its
-      // first chunk on a perfectly healthy thermostat.
+      // **THE FLAG AND THE INBOX BELONG TO THIS LINK, so clearing them is unconditional.** A new link
+      // is a new object, so there is nothing of anybody else's here to clear.
       l.flashing = false
       drain(l)
     }
