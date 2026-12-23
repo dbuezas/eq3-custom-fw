@@ -377,8 +377,8 @@ stating a mode.
 
 **Holiday mode carries an end date** in four further bytes: `40 8<sub> <day> <year> <half-hours>
 <month>`. The web app deliberately does not offer it — a mode that ends at a moment the client did
-not show is worse than no control — but it will show a thermostat that is in it. **That byte order is
-read out of the firmware and I have not sent one**, so test it before you trust it.
+not show is worse than no control — but it will show a thermostat that is in it. For example,
+`40 9E 18 1A 27 0C` holds 15 °C until 24 December 2026, 19:30.
 
 **`cmd 0x30` answers nothing. It is the only control command that does not.** A client waiting for
 the usual status reply will time out and report a command that worked as a failure. Read the effect
@@ -440,6 +440,9 @@ echoes back the group byte you sent, not the day the data came from.
 It is stored immediately, and in auto mode the thermostat looks it up when the minute changes. But if
 the first slot of today already ends at 24:00, today's target stays where it was until midnight, so a
 flat 23 °C week seems ignored. To apply it at once, send `40 40` (manual) and then `40 00` (auto).
+
+**Writing a programme, for any day, also ends a temperature set by hand.** At the next full minute the
+target goes back to the programme.
 
 **The firmware validates nothing here.** Temperatures are masked and times are copied through
 untouched, so every constraint is the client's.
