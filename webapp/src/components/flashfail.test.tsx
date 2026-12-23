@@ -261,15 +261,15 @@ test('A THERMOSTAT THAT COMES BACK AS THE WRONG VERSION STOPS THE RUN, and says 
   reportsVersion = 148
   await start()
   expect(called).toEqual(['prepare', 'stm8'])
-  expect(screen().textContent).toMatch(/came back as 148 rather than 200/)
-  expect(screen().textContent).toMatch(/radio has NOT been touched/)
+  expect(screen().textContent).toMatch(/reports version 148, not 200.*DO NOT REMOVE THE BATTERIES/s)
+  expect(screen().textContent).toMatch(/the radio was not updated/)
 })
 
 test('A THERMOSTAT THAT NEVER ANSWERS AGAIN STOPS THE RUN TOO', async () => {
   reportsVersion = null
   await start()
   expect(called).toEqual(['prepare', 'stm8'])
-  expect(screen().textContent).toMatch(/came back as nothing/)
+  expect(screen().textContent).toMatch(/did not come back.*DO NOT REMOVE THE BATTERIES/s)
 })
 
 test('AND A RADIO THAT CANNOT BE REACHED STOPS BEFORE A BYTE IS WRITTEN', async () => {
@@ -285,13 +285,13 @@ test('without a connection it says so, and not that pairing is missing', async (
   ready = { connected: false, paired: false, radioReady: false }
   await start()
   expect(called).toEqual(['prepare'])
-  expect(screen().textContent).toMatch(/no connection to the thermostat.*connect again/)
-  expect(screen().textContent).not.toMatch(/wants to be paired with/)
+  expect(screen().textContent).toMatch(/no connection to the thermostat.*connect again/is)
+  expect(screen().textContent).not.toMatch(/wants to be paired first/)
 })
 
 test('an unpaired thermostat is told to pair rather than being flashed', async () => {
   ready = { connected: true, paired: false, radioReady: false }
   await start()
   expect(called).toEqual(['prepare'])
-  expect(screen().textContent).toMatch(/wants to be paired with/)
+  expect(screen().textContent).toMatch(/wants to be paired first/)
 })

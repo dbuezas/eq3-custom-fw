@@ -206,7 +206,7 @@ test('A FILLER NEVER MAKES A CHUNK GOOD BY CHANCE: one that would is not used', 
 
 test('what a filler cannot put right ends it, and says what to do', async () => {
   const f = fake([IN, OK, null, null])
-  await expect(send(f.wire)).rejects.toThrow(/no answer to chunk 2 of 3.*Leave the batteries in/)
+  await expect(send(f.wire)).rejects.toThrow(/no answer to chunk 2 of 3\.\nDO NOT REMOVE THE BATTERIES/)
   expect(f.sent.filter((s) => s === 'A0')).toHaveLength(1)
 })
 
@@ -246,7 +246,7 @@ test('AN UPDATE THAT BROKE OFF MAY STILL BE OPEN: "ready" is no proof, the first
 
 test('A LOST CONNECTION ENDS IT: starting again is up to the person', async () => {
   const f = fake([IN, OK, 'cut'])
-  await expect(send(f.wire)).rejects.toThrow(/the connection was lost.*Leave the batteries in/)
+  await expect(send(f.wire)).rejects.toThrow(/the connection was lost\.\nDO NOT REMOVE THE BATTERIES/)
   expect(f.sent.at(-1)).toMatch(/chunk 2/)
 })
 
