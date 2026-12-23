@@ -40,6 +40,12 @@ Built on 2.02. Both the radio and the thermostat change.
   -10 °C on. This came from eQ-3's original firmware.
 - **After a boost that was switched on twice from the app or Home Assistant, the valve goes back to
   where it was.** It stayed at the boost's opening for up to two minutes. eQ-3's firmware does it too.
+- **From 23:30 on, the holiday screen proposes 0:00 of the next day as the end.** It proposed 0:00 of
+  the same day, which had already passed, so confirming it started no holiday. eQ-3's firmware does it too.
+- **The boost settings page shows the valve opening a boost really uses.** It showed 0 % until you set
+  one, while a boost used 80 %.
+- **Turning the wheel on the programme's `0:00` screen no longer changes the target temperature** when
+  the menu closes by itself. eQ-3's firmware does it too.
 
 ---
 
