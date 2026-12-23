@@ -317,15 +317,15 @@ export async function sendThermostat(
   } catch (e) {
     trouble = w.up() ? (e instanceof Error ? e.message : String(e)) : 'the connection was lost'
   }
-  throw new Error(`${trouble}. ${HOW_TO_GO_ON}`)
+  throw new Error(`${trouble}.\n${HOW_TO_GO_ON}`)
 }
 
 const NOT_BEGUN = 'the thermostat did not take the first chunk'
 
-/** What a person does after an update that stopped. */
+/** What a person does after an update that stopped. Short, or it is not read; a radio draws a new PIN when it starts. */
 export const HOW_TO_GO_ON =
-  'If its display says UPD, it is waiting for the update. Leave the batteries in and keep this ' +
-  'device paired with it. If the connection is gone, close this and connect again. Then install again.'
+  'DO NOT REMOVE THE BATTERIES. That can change the pairing PIN, and the display cannot show it while it says UPD.\n' +
+  'Keep this device paired. Connect again if needed, then install again.'
 
 /* ---- the radio chip: WICED Smart OTA ----------------------------------------------------------- */
 

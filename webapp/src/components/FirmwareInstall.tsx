@@ -279,26 +279,23 @@ export function FirmwareInstall() {
     // sitting in its bootloader making no progress while a dialog waited on the phone.
     const ready = await prepareForFlash()
     const fail = (error: string) => setJob((r) => (r ? { ...r, phase: 'error', error } : r))
-    if (!ready.connected) return fail(`there is no connection to the thermostat. ${HOW_TO_GO_ON}`)
+    if (!ready.connected) return fail(`there is no connection to the thermostat.\n${HOW_TO_GO_ON}`)
     if (!ready.paired) {
       // ON A MAC THIS IS THE STOCK RADIO, NOT PAIRING — the same refused subscribe `NotAnswering`
       // explains, and a Mac cannot answer a pairing request anyway. The pairing text below sent a
       // person on a Mac looking for a code their thermostat would never ask for.
       if (isMac()) return fail(MAC_NOTIFY_HINT)
       return fail(
-        'this thermostat wants to be paired with before it will accept an update, and that has not ' +
-          'happened yet. Answer the pairing request on your phone — the code is on the thermostat’s ' +
-          'own screen, under PAIr — then press Try again.',
+        'this thermostat wants to be paired first. Answer the pairing request on your phone (the code ' +
+          'is on the thermostat’s screen, under PAIr), then press Try again.',
       )
     }
     // CHECKED BEFORE A BYTE IS WRITTEN, because a run that cannot finish the radio's half would
     // leave the two chips out of step. Stopping here has cost nothing.
     if (!ready.radioReady) {
       return fail(
-        'paired, but this connection still cannot reach the radio’s update service — so only the ' +
-          'thermostat half could run, which would leave the two chips on firmware that does not ' +
-          'match. Nothing has been written. Disconnect, connect again, and try again; the log says ' +
-          'what it could not open.',
+        'paired, but this connection cannot reach the radio’s update service. Nothing has been ' +
+          'written. Disconnect, connect again, and try again.',
       )
     }
     setJob((r) => (r ? { ...r, phase: 'running', note: 'fetching' } : r))
@@ -359,8 +356,10 @@ export function FirmwareInstall() {
       // THE VERIFY THAT DECIDES WHETHER THE RADIO IS TOUCHED AT ALL — see this callback's header.
       if (seen !== rel.stm8.expect) {
         throw new Error(
-          `the thermostat came back as ${seen ?? 'nothing'} rather than ${rel.stm8.expect}, so the ` +
-            'radio has NOT been touched. It is safe here — try again.',
+          (seen === null
+            ? 'the thermostat did not come back after its update'
+            : `the thermostat reports version ${seen}, not ${rel.stm8.expect}`) +
+            `, so the radio was not updated.\n${HOW_TO_GO_ON}`,
         )
       }
       at('stm8', rel.stm8.bytes, undefined, 'thermostat confirmed')
@@ -768,9 +767,7 @@ function InstallSheet({
             <Alert variant="destructive">
               <AlertTriangle />
               <AlertDescription>
-                <strong>{STAY_PUT}</strong> The screen is being kept awake and leaving this page is
-                blocked while it runs — but nothing can stop you switching apps, and a transfer that
-                stalls does so half-written. Do not touch the thermostat’s buttons either.
+                <strong>{STAY_PUT}</strong> Do not touch the thermostat’s buttons or its batteries.
               </AlertDescription>
             </Alert>
           )}
@@ -778,7 +775,7 @@ function InstallSheet({
           {job.phase === 'error' && (
             <Alert variant="destructive">
               <AlertTriangle />
-              <AlertDescription>{job.error}</AlertDescription>
+              <AlertDescription className="whitespace-pre-line">{job.error}</AlertDescription>
             </Alert>
           )}
 
