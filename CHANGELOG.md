@@ -48,6 +48,9 @@ Built on 2.02. Both the radio and the thermostat change.
   the menu closes by itself. eQ-3's firmware does it too.
 - **The thermostat no longer freezes for 3 seconds shortly after you switch Bluetooth on.** Buttons and
   commands did nothing in that time. eQ-3's firmware does it too.
+- **Holding BOOST to pair can no longer hang the thermostat.** With 1 pairing PIN in 256, or a radio that
+  did not answer, the display went blank and the heating stopped until the batteries were changed. eQ-3's
+  firmware does it too.
 
 ---
 
