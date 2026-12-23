@@ -46,6 +46,8 @@ Built on 2.02. Both the radio and the thermostat change.
   one, while a boost used 80 %.
 - **Turning the wheel on the programme's `0:00` screen no longer changes the target temperature** when
   the menu closes by itself. eQ-3's firmware does it too.
+- **The thermostat no longer freezes for 3 seconds shortly after you switch Bluetooth on.** Buttons and
+  commands did nothing in that time. eQ-3's firmware does it too.
 
 ---
 
