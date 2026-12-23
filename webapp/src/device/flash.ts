@@ -21,10 +21,7 @@
  * ================================================================================================
  * It is the PROTOCOL: the payload parsing, the frame shapes, the state machines and their verdicts,
  * with the transport handed in. That is what makes it testable without a device, and the tests hold
- * it to the byte sequences `../../../recovery-tools/flash_mcu.py` and `../../../recovery-tools/flash_ble_firmware.py`
- * already send — those two are the proven implementations and this is a translation of them.
- *
- * **IT HAS NEVER BEEN RUN FROM A BROWSER.** See `webapp/PLAN.md`.
+ * it to the byte sequences `../../../recovery-tools/flash.py` sends.
  */
 
 /* ---- the thermostat: chunk-at-a-time over the command characteristic --------------------------- */
@@ -78,27 +75,257 @@ export function chunkPackets(chunk: Uint8Array): number[][] {
   return out
 }
 
-export type ChunkVerdict = 'ok' | 'nack' | 'finished' | null
+/** The bootloader's check, over all but the length. 0 is a chunk it takes. */
+export function chunkCrc(chunk: ArrayLike<number>): number {
+  let crc = 0xffff
+  for (let i = 2; i < chunk.length; i++) {
+    crc ^= chunk[i]! << 8
+    for (let k = 0; k < 8; k++) crc = (crc & 0x8000 ? (crc << 1) ^ 0x8005 : crc << 1) & 0xffff
+  }
+  return crc
+}
+
+/** 14 bytes to complete `chunk` with that no loss of its last packets, or of any one, makes good. */
+export function fillerFor(chunk: Uint8Array): number[] {
+  const packets = chunkPackets(chunk).map((p) => p.slice(2))
+  const need = packets.length
+  const left = packets.slice(1).flatMap((_, k) => [
+    packets.slice(0, k + 1),
+    packets.filter((_p, i) => i !== k + 1),
+  ])
+  const size = need * 14 - 2
+  for (let salt = 0; salt < 256; salt++) {
+    const filler = [size >> 8, size & 255, ...Array<number>(12).fill(salt)]
+    const complete = (p: number[][]) => [...p, ...Array<number[]>(need - p.length).fill(filler)].flat()
+    if (left.every((p) => chunkCrc(complete(p).slice(0, chunk.length))) && chunkCrc(complete([])))
+      return filler
+  }
+  throw new Error('no filler fits this chunk')
+}
+
+export type ChunkVerdict = 'ok' | 'nack' | 'finished' | 'first' | null
 
 /**
- * A CHUNK VERDICT IS ONLY `a1 22`, `a1 33` OR `a1 44`. Anything else here is not an answer to this
- * chunk — notably a stale `a0 11` from an aborted transfer, which arrives after the new session's
- * own response. Accepting it shifts every later chunk by one, so chunk N is judged by chunk N-1's
- * reply and the stream desyncs into NACKs no retry can clear.
- *
- * **That is reachable by an ordinary user and presents as a brick**: an OTA that dies mid-stream is
- * a thing that happens, and every retry after it then fails at the first chunk, forever, on a device
- * that is perfectly healthy. Measured in the Python tool: one aborted transfer at chunk 109, three
- * retries all giving up at chunk 1, then a clean run to `a1 44` once the verdict was matched
- * strictly. `a1 11` is a PER-PACKET receipt and is not a verdict either.
+ * What the bootloader says to a chunk: `a1 22` taken, `a1 33` damaged, `a1 44` finished, and `a0 11`
+ * "I have started over, send me the FIRST chunk". Anything else is not an answer to a chunk, the
+ * per-packet receipt `a1 11` and the status push included.
  */
 export function chunkVerdict(b: Uint8Array): ChunkVerdict {
+  if (isOtaMode(b)) return 'first'
   if (b.length < 2 || b[0] !== 0xa1) return null
   if (b[1] === 0x22) return 'ok'
   if (b[1] === 0x33) return 'nack'
   if (b[1] === 0x44) return 'finished'
   return null
 }
+
+/** Bytes delivered, bytes in all, and what is happening if that is worth a sentence. */
+export type FlashProgress = (done: number, total: number, note?: string) => void
+
+/** What a thermostat transfer needs of the connection. `link.ts` has the real one. */
+export type Wire = {
+  /** One write, in the clear. Rejects when it is refused or the connection is gone. */
+  write: (bytes: ArrayLike<number>) => Promise<void>
+  /** The next frame the thermostat sends, or null if none comes within `ms`. */
+  reply: (ms: number) => Promise<Uint8Array | null>
+  /** Throw away the frames that are waiting to be read. */
+  forget: () => void
+  wait: (ms: number) => Promise<void>
+  now: () => number
+  /** Whether the connection is still there. */
+  up: () => boolean
+}
+
+const KNOCK_GAP_MS = 4_000
+const KNOCKS = 15
+const ANSWER_MS = 3_000
+const FILLER_MS = 500
+/** In a row, without one chunk taken in between. */
+const SETTLES = 3
+const SILENCE_MS = 35_000
+/** Times it may ask for the first chunk again. */
+const BEGINNINGS = 3
+
+/**
+ * Send the thermostat's image, and get over lost packets and lost answers on this connection.
+ *
+ * `../../../recovery-tools/flash.py` follows the same rules with the same numbers. They come from how
+ * the bootloader behaves:
+ *
+ * - **A chunk may be sent again only after `a1 33`.** After a missing answer or a refused write the
+ *   bootloader has either taken the chunk or is in the middle of it, and then a repeat is refused.
+ * - **It counts bytes, so it can be asked which of the two it is.** A filler packet stands in for a
+ *   missing one, and when the count is full it finds the chunk damaged and says `a1 33`. If it had
+ *   the whole chunk, the first filler begins a new one, whose length says that it needs as many
+ *   fillers as the chunk has packets. So the number of fillers before `a1 33` tells what was
+ *   missing, and the update goes on from there. See `settle`.
+ * - **The chunk a filler completes must not pass the check.** It has only 16 bits, and in the
+ *   simulator a wrong chunk that passes leaves the bootloader hanging. So `fillerFor` tries the
+ *   filler first.
+ * - What that cannot put right, and a lost connection, ends the transfer: starting again is left to
+ *   the person. The bootloader waits 30 s for a chunk, gives up and restarts, 34 s in all on my
+ *   thermostat, and then wants the FIRST chunk.
+ * - `a0 11` in answer to a chunk wants the first chunk, now, without another `a0`.
+ * - An `a0` does not end an update that broke off: the bootloader takes it for data. But something
+ *   answers `a0 11` all the same, so that answer is no proof. The first chunk is: if it is not taken,
+ *   say nothing until the bootloader has given up, and ask again. That is what lets a person who
+ *   tries again at once get in.
+ * - `a1 44` before the last chunk is not the end. It is the old firmware starting again.
+ *
+ * Resolves when the image was delivered; the version read afterwards decides. Rejects with what to
+ * tell the person.
+ */
+export async function sendThermostat(
+  w: Wire,
+  payload: Uint8Array,
+  onProgress: FlashProgress,
+  say: (line: string) => void,
+): Promise<void> {
+  const raw = parseChunks(payload)
+  const chunks = raw.map(chunkPackets)
+  if (!chunks.length) throw new Error('that payload has no chunks in it — is it the right file?')
+  const total = payload.length
+
+  /** The first frame `want` has an answer for, within `ms` in all. Everything else is skipped. */
+  const listen = async <T>(ms: number, want: (b: Uint8Array) => T | null): Promise<T | null> => {
+    const until = w.now() + ms
+    for (;;) {
+      const b = await w.reply(Math.max(0, until - w.now()))
+      const got = b && want(b)
+      if (got) return got
+      if (!b && w.now() >= until) return null
+    }
+  }
+
+  const enter = async () => {
+    for (let i = 0; i < KNOCKS; i++) {
+      w.forget()
+      await w.write(ENTER_OTA)
+      if (await listen(KNOCK_GAP_MS, (b) => isOtaMode(b) || null)) {
+        await w.wait(2_000) // let answers to earlier ones arrive
+        return true
+      }
+    }
+    return false
+  }
+
+  /** The chunk to go on with after something was lost in chunk `index`. null: it cannot go on. */
+  const settle = async (index: number, sent: number): Promise<number | null> => {
+    const need = chunks[index]!.length // packets in it, so fillers for a whole one
+    const filler = fillerFor(raw[index]!)
+    let taken = false
+    let fillers = 0
+    let v: ChunkVerdict = null
+    for (;;) {
+      if (v === null) {
+        if (fillers === need) return null
+        await w.write([0xa1, fillers, ...filler])
+        fillers++
+        v = await listen(fillers < need ? FILLER_MS : ANSWER_MS, chunkVerdict)
+      } else if (v === 'first') return 0
+      else if (v === 'finished') {
+        return index === chunks.length - 1 && sent === need ? chunks.length : null
+      } else if (v === 'nack') {
+        return taken || (fillers === need && sent === need) ? index + 1 : index
+      } else {
+        // It came late, so the fillers belong to a new chunk.
+        taken = true
+        fillers = 0
+        v = null
+      }
+    }
+  }
+
+  /** How many packets of a chunk were handed over. Rejects only when the connection is gone. */
+  const handOver = async (packets: number[][]) => {
+    for (const [sent, pkt] of packets.entries()) {
+      try {
+        await w.write(pkt)
+      } catch (e) {
+        if (!w.up()) throw e
+        say(`firmware: a write was refused (${e instanceof Error ? e.message : String(e)})`)
+        return sent
+      }
+    }
+    return packets.length
+  }
+
+  /** null when it is done, or what stopped it; NOT_BEGUN if the first chunk was not taken. */
+  const sendAll = async (): Promise<string | null> => {
+    let begun = 0
+    let settles = 0
+    let refused = false
+    for (let index = 0; index < chunks.length; ) {
+      const name = `chunk ${index + 1} of ${chunks.length}`
+      w.forget() // this chunk's answer, not a stale one
+      const sent = await handOver(chunks[index]!)
+      const v = sent < chunks[index]!.length ? null : await listen(ANSWER_MS, chunkVerdict)
+      if (index === 0 && !begun && chunks.length > 1 && v !== 'ok' && v !== 'first') return NOT_BEGUN
+      if (v === null) {
+        const at = ++settles <= SETTLES ? await settle(index, sent) : null
+        if (at === null) return `no answer to ${name}`
+        say(`firmware: no answer to ${name}, going on from chunk ${at + 1}`)
+        if (at > index) settles = 0
+        if (at === 0 && index > 0) begun++
+        index = at
+        refused = false
+      } else if (v === 'finished') {
+        return index === chunks.length - 1 ? null : `the thermostat restarted at ${name}`
+      } else if (v === 'first') {
+        begun++
+        say(`firmware: at ${name} the thermostat asked for the first one again`)
+        index = 0
+        refused = false
+      } else if (v === 'nack') {
+        if (refused) return `${name} was refused twice`
+        refused = true
+      } else {
+        index++
+        refused = false
+        settles = 0
+      }
+      if (begun >= BEGINNINGS) return `the thermostat started over ${begun} times`
+      onProgress(Math.round((index / chunks.length) * total), total)
+    }
+    return null
+  }
+
+  onProgress(0, total, 'asking the thermostat to enter its bootloader')
+  let trouble: string | null
+  try {
+    let began = 0
+    const once = async () => {
+      if (!(await enter())) throw new Error('the thermostat did not answer for a minute')
+      onProgress(0, total, 'sending the thermostat’s firmware')
+      began = w.now()
+      return await sendAll()
+    }
+    trouble = await once()
+    if (trouble === NOT_BEGUN) {
+      say('firmware: the first chunk was not taken, waiting for an update that broke off')
+      onProgress(0, total, 'still busy with an update that broke off, waiting 35 seconds')
+      await w.wait(SILENCE_MS)
+      trouble = await once()
+    }
+    if (trouble === null) {
+      // The achieved rate, because it differs a lot from one phone to the next.
+      const s = (w.now() - began) / 1000
+      say(`firmware: thermostat ${total} B in ${Math.round(s)} s (${Math.round(total / s)} B/s)`)
+      onProgress(total, total, 'the thermostat has the whole image')
+      return
+    }
+  } catch (e) {
+    trouble = w.up() ? (e instanceof Error ? e.message : String(e)) : 'the connection was lost'
+  }
+  throw new Error(`${trouble}. ${HOW_TO_GO_ON}`)
+}
+
+const NOT_BEGUN = 'the thermostat did not take the first chunk'
+
+/** What a person does after an update that stopped. */
+export const HOW_TO_GO_ON =
+  'If its display says UPD, it is waiting for the update. Leave the batteries in and keep this ' +
+  'device paired with it. If the connection is gone, close this and connect again. Then install again.'
 
 /* ---- the radio chip: WICED Smart OTA ----------------------------------------------------------- */
 

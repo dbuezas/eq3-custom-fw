@@ -23,8 +23,10 @@ when that happens.
 
 IF THE THERMOSTAT HALF FAILS, IT STOPS AND LEAVES THE RADIO ALONE. Between the two it waits for the
 thermostat's own bootloader to say it took the image, then for the restarted thermostat to answer
-with its new version. A thermostat that refused its update still has working firmware and can be
-updated again; carrying on to the radio is what would leave you with neither. It writes a log and
+with its new version. If a packet or an answer is lost on the way, it goes on from where it was. If
+the connection drops, or it cannot go on, it stops and starting again is up to you. The display then
+stays on UPD and the thermostat still takes an update: leave the batteries in, wait a minute and
+run this again. Carrying on to the radio is what would leave you with neither. It writes a log and
 tells you where. At the end it reconnects and reads which image the radio runs, and says DONE only
 when that is the new one.
 
@@ -74,10 +76,8 @@ OTA_CONTROL = "e3dd50bf-f7a7-4e99-838e-570a086c666b"
 OTA_DATA = "92e86c7a-d961-4091-b74f-2409e72efe36"
 APP_INFO = "347f7608-2e2d-47eb-913b-75d4edc4de3b"
 
-# How the thermostat transfer can end. The first three mean it took the image and restarted --
-# `FINISHED` is the bootloader's explicit `a1 44`, the other two are it rebooting out from under the
-# last chunks, which it does.
-TOOK_IT = ("FINISHED", "SELFBOOT", "SELFBOOT_LASTCHUNK")
+# How the thermostat transfer ends when it took the image; `flash_thermostat` has the others.
+TOOK_IT = ("FINISHED", "DELIVERED")
 
 WS_STATUS = {0: "OK", 1: "Unsupported command", 2: "Illegal state",
              3: "Verification failed (CRC mismatch)", 4: "Invalid image",
@@ -100,8 +100,8 @@ class Stalled(Exception):
 STALL_PIN = ("the thermostat did not let this computer subscribe to it. It most likely asks for a "
              "PIN: turn the PIN off in the thermostat's Bluetooth menu, then run this again. "
              "Nothing was sent.")
-STALL_STM8 = ("the connection stalled during the thermostat's update. Its bootloader is never "
-              "overwritten by an update, so it still accepts one: run this again.")
+STALL_STM8 = ("the connection to the thermostat stalled. Leave the batteries in, wait a minute and run "
+              "this again.")
 STALL_RADIO = ("the connection stalled during the radio's update. The radio only switches to a new "
                "image after the final check, so it is still running its old one: run this again.")
 
@@ -201,7 +201,7 @@ class ConnectFailed(Exception, SystemExit):
     it still exits 1 with the message rather than a traceback."""
 
 
-async def connect(spec, adapter=None, timeout=30, tries=4, disconnected_callback=None, budget=75.0):
+async def connect(spec, adapter=None, timeout=30, tries=4, budget=75.0):
     """Discover, then connect -- retrying the PAIR, with a wall clock across all attempts.
 
     Never hand a bare address to BleakClient: on Linux that depends on BlueZ still holding a cached
@@ -231,8 +231,7 @@ async def connect(spec, adapter=None, timeout=30, tries=4, disconnected_callback
             dev = await resolve(spec, adapter=adapter, timeout=max(5.0, min(20.0, left)))
             heard = True
             client = BleakClient(dev,
-                                 timeout=max(5.0, min(timeout, deadline - time.monotonic())),
-                                 disconnected_callback=disconnected_callback)
+                                 timeout=max(5.0, min(timeout, deadline - time.monotonic())))
             await client.connect()
             # A connection is not usable until its services resolve, and connect() can return first.
             # Asking here keeps the failure where the answer is still a retry.
@@ -327,13 +326,65 @@ def parse_chunks(raw):
     return out
 
 
-async def flash_thermostat(client, enc_path, logfile, dropped, retries=4):
-    """Send the thermostat's image chunk by chunk. Returns how it ended; see TOOK_IT.
+# HOW THE THERMOSTAT'S BOOTLOADER BEHAVES WHEN SOMETHING GOES WRONG, and so what a sender may do.
+# `../webapp/src/device/flash.ts` follows the same rules with the same numbers.
+#
+#   - A chunk may be sent again only after `a1 33`. After a missing answer or a refused write the
+#     bootloader has either taken the chunk or is in the middle of it, and then a repeat is refused.
+#   - It counts bytes, so it can be asked which of the two it is. A filler packet stands in for a
+#     missing one, and when the count is full it finds the chunk damaged and says `a1 33`. If it had
+#     the whole chunk, the first filler begins a new one, whose length says that it needs as many
+#     fillers as the chunk has packets. So the number of fillers before `a1 33` tells what was
+#     missing, and the update goes on from there. See `settle`.
+#   - THE CHUNK A FILLER COMPLETES MUST NOT PASS THE CHECK. It has only 16 bits, and in the simulator a
+#     wrong chunk that passes leaves the bootloader hanging. So `filler_for` tries the filler first.
+#   - What that cannot put right, and a lost connection, ends the transfer: starting again is left to
+#     the person. The bootloader waits 30 s for a chunk, gives up and restarts, 34 s in all on my
+#     thermostat, and then wants the FIRST chunk.
+#   - `a0 11` in answer to a chunk means it has started over and wants the first chunk, now, without
+#     another `a0`.
+#   - An `a0` does not end an update that broke off: the bootloader takes it for data. But something
+#     answers `a0 11` all the same, so that answer is no proof. The first chunk is: if it is not taken,
+#     say nothing until the bootloader has given up, and ask again. That is what lets a person who
+#     runs this again at once get in.
+#   - `a1 44` before the last chunk is not the end. It is the old firmware starting again.
+KNOCK_GAP, KNOCKS = 4.0, 15
+ANSWER_LIMIT = 3.0
+FILLER_LIMIT = 0.5
+SETTLES = 3                     # in a row, without one chunk taken in between
+SILENCE = 35.0
+BEGINNINGS = 3                  # times it may ask for the first chunk again
 
-    Burst every packet of a chunk, then read ONE chunk response. `a1 22` accepts it, `a1 33` asks for
-    it again, `a1 44` ends the update. `a1 11` is a per-PACKET receipt and is not an answer to a
-    chunk -- counting it as one shifts every later verdict by one and desyncs the stream into NACKs no
-    retry can clear.
+
+def chunk_crc(chunk):
+    """The bootloader's check, over all but the length. 0 is a chunk it takes."""
+    crc = 0xFFFF
+    for b in chunk[2:]:
+        crc ^= b << 8
+        for _ in range(8):
+            crc = (crc << 1 ^ 0x8005 if crc & 0x8000 else crc << 1) & 0xFFFF
+    return crc
+
+
+def filler_for(chunk):
+    """A packet to complete `chunk` with that no loss of its last packets, or of any one, makes good."""
+    packets = [chunk[k:k + 14].ljust(14, b"\0") for k in range(0, len(chunk), 14)]
+    need = len(packets)
+    left = [packets[:k] for k in range(1, need)] + [packets[:k] + packets[k + 1:] for k in range(1, need)]
+    for salt in range(256):
+        filler = (need * 14 - 2).to_bytes(2, "big") + bytes([salt]) * 12
+        done = [b"".join(p + [filler] * (need - len(p)))[:len(chunk)] for p in left]
+        if all(chunk_crc(c) for c in (*done, filler * need)):
+            return filler
+    raise RuntimeError("no filler fits this chunk")
+
+
+async def flash_thermostat(client, enc_path, logfile, echo=None):
+    """Send the thermostat's image, and get over lost packets and lost answers on this connection.
+
+    Returns FINISHED (the bootloader said so), DELIVERED (every chunk was accepted and nothing more was
+    said; the version decides), NO_ANSWER (it never entered update mode), LINK_LOST or STUCK.
+    `echo(line)` gets every log line as well.
     """
     log_file = open(logfile, "w", buffering=1)
     t0 = time.time()
@@ -346,91 +397,154 @@ async def flash_thermostat(client, enc_path, logfile, dropped, retries=4):
             return
         line = f"+{time.time() - t0:8.3f} " + " ".join(str(x) for x in a)
         log_file.write(line + "\n")
+        if echo:
+            echo(line)
 
     queue, arrived = [], asyncio.Event()
 
     def on_notify(_sender, data):
         b = bytes(data)
         log("RX", b.hex())
-        if b and b[0] == 0x02:                              # periodic status, not ours
-            return
-        if len(b) >= 2 and b[0] == 0xA1 and b[1] == 0x11:   # per-packet receipt
-            return
         queue.append(b)
         arrived.set()
 
-    async def next_reply(t=20.0):
-        end = time.time() + t
-        while time.time() < end:
-            if queue:
-                return queue.pop(0)
+    async def answer(limit, accept):
+        """The next frame `accept` knows, within `limit` seconds in all; everything else is skipped."""
+        end = time.time() + limit
+        while True:
+            while queue:
+                b = queue.pop(0)
+                if accept(b):
+                    return b
+            left = end - time.time()
+            if left <= 0:
+                return None
             arrived.clear()
             try:
-                await asyncio.wait_for(arrived.wait(), max(0.05, end - time.time()))
+                await asyncio.wait_for(arrived.wait(), left)
             except asyncio.TimeoutError:
                 return None
-        return None
 
-    def done(verdict):
-        log("RESULT", verdict)
-        log_file.close()
-        return verdict
+    def entered(b):
+        return b[:1] == b"\xa0"
 
-    raw = binascii.unhexlify(open(enc_path).read().strip())
-    chunks = parse_chunks(raw)
-    await bounded(client.start_notify(MCU_NOTIFY, on_notify), STALL_PIN)
-    await asyncio.sleep(1.0)
+    def verdict(b):                         # not `a1 11`, which is the radio's receipt for one packet
+        return entered(b) or b[:2] in (b"\xa1\x22", b"\xa1\x33", b"\xa1\x44")
 
-    log("START", f"{len(chunks)} chunks from {enc_path}")
-    queue.clear()
-    await bounded(client.write_gatt_char(MCU_WRITE, bytes([0xA0])), STALL_STM8)   # enter update mode
-    reply = await next_reply(25)
-    if not reply or reply[0] != 0xA0:
-        return done("ABORT_NO_FLASHMODE")
-    while await next_reply(2.0) is not None:                 # drain anything left from a past attempt
-        pass
+    async def write(data):
+        await bounded(client.write_gatt_char(MCU_WRITE, data), STALL_STM8)
 
-    last_pct = -1
-    for index, chunk in enumerate(chunks):
-        for attempt in range(retries + 1):
-            seq, off = 0, 0
-            queue.clear()                                    # this chunk's answer, not a stale one
-            while off < len(chunk):
-                end = min(off + 14, len(chunk))
-                packet = chunk[off:end] + bytes(14 - (end - off))
-                await bounded(client.write_gatt_char(MCU_WRITE, bytes([0xA1, seq]) + packet),
-                              STALL_STM8)
-                off, seq = end, seq + 1
-            reply = await next_reply(20)
-            while reply is not None and not (reply[0] == 0xA1 and len(reply) > 1
-                                             and reply[1] in (0x22, 0x33, 0x44)):
-                log("IGNORE", f"ch{index}", reply.hex(), "not a chunk verdict")
-                reply = await next_reply(10)
+    async def knock():
+        for _ in range(KNOCKS):
+            queue.clear()
+            await write(b"\xa0")
+            if await answer(KNOCK_GAP, entered):
+                await asyncio.sleep(2.0)                     # let answers to earlier ones arrive
+                return True
+        return False
+
+    async def send(chunk):
+        """(its answer or None, how many packets were handed over)."""
+        queue.clear()                                        # this chunk's answer, not a stale one
+        for sent, off in enumerate(range(0, len(chunk), 14)):
+            try:
+                await write(bytes([0xA1, sent]) + chunk[off:off + 14].ljust(14, b"\0"))
+            except Exception as e:                           # noqa: BLE001  one write, or the link
+                if isinstance(e, Stalled) or not client.is_connected:
+                    raise
+                log("WRITE REFUSED", e or type(e).__name__)
+                return None, sent
+        return await answer(ANSWER_LIMIT, verdict), packets(chunk)
+
+    def packets(chunk):
+        return -(-len(chunk) // 14)
+
+    async def settle(index, sent):
+        """The chunk to go on with after something was lost in chunk `index`. None: it cannot go on."""
+        need = packets(chunks[index])                        # so many fillers make a whole one
+        filler = filler_for(chunks[index])
+        taken, fillers, reply = False, 0, None
+        while True:
             if reply is None:
-                if dropped["v"] and index >= len(chunks) - 2:
-                    return done("SELFBOOT_LASTCHUNK")
-                log("TIMEOUT", f"ch{index} attempt{attempt}")
-                continue
-            if reply[1] == 0x44:
-                return done("FINISHED")
-            if reply[1] == 0x33:
-                log("NACK", f"ch{index} attempt{attempt}")
-                await asyncio.sleep(0.3)
-                continue
-            break                                            # a1 22, chunk accepted
-        else:
-            return done(f"NACK_GIVEUP_ch{index}")
-        pct = (index + 1) * 100 // len(chunks)
-        if pct >= last_pct + 10:
-            print(f"    {pct}%")
-            last_pct = pct
+                if fillers == need:
+                    return None
+                await write(bytes([0xA1, fillers]) + filler)
+                fillers += 1
+                reply = await answer(FILLER_LIMIT if fillers < need else ANSWER_LIMIT, verdict)
+            elif entered(reply):
+                return 0
+            elif reply[1] == 0x44:
+                return len(chunks) if index == len(chunks) - 1 and sent == need else None
+            elif reply[1] == 0x33:
+                return index + (taken or (fillers == need and sent == need))
+            else:                                            # late, so the fillers belong to a new chunk
+                taken, fillers, reply = True, 0, None
 
-    log("DELIVERED", "all chunks; waiting for the restart")
-    for _ in range(75):
-        if dropped["v"]:
-            return done("SELFBOOT")
-        await asyncio.sleep(1)
-    return done("NO_SELFBOOT")
+    async def send_all():
+        """How it ended, and why if that was not the end of the file. (None, why) if it never began."""
+        index, refused, settles, begun, last_pct = 0, False, 0, 0, -1
+        while index < len(chunks):
+            name = f"chunk {index + 1} of {len(chunks)}"
+            reply, sent = await send(chunks[index])
+            log("CHUNK", index + 1, reply.hex() if reply else f"no answer, {sent} packets sent")
+            if index == 0 and not begun and len(chunks) > 1 and (reply is None or reply[1] in (0x33, 0x44)):
+                return None, "the thermostat did not take the first chunk"
+            if reply is None:
+                settles += 1
+                at = await settle(index, sent) if settles <= SETTLES else None
+                if at is None:
+                    return "STUCK", f"no answer to {name}"
+                log("GOING ON", at + 1)
+                print(f"    no answer to {name}, going on from chunk {min(at + 1, len(chunks))}")
+                settles = settles if at <= index else 0
+                begun += at == 0 < index
+                index, refused = at, False
+            elif entered(reply):
+                begun += 1
+                print("    the thermostat wants the first chunk again")
+                index, refused, last_pct = 0, False, -1
+            elif reply[1] == 0x33:
+                if refused:
+                    return "STUCK", f"{name} was refused twice"
+                refused = True
+            elif reply[1] == 0x44:
+                if index == len(chunks) - 1:
+                    return "FINISHED", None
+                return "STUCK", f"the thermostat restarted at {name}"
+            else:
+                index, refused, settles = index + 1, False, 0
+                pct = index * 100 // len(chunks)
+                if pct >= last_pct + 10:
+                    print(f"    {pct}%")
+                    last_pct = pct
+            if begun >= BEGINNINGS:
+                return "STUCK", f"the thermostat started over {begun} times"
+        return "DELIVERED", None
+
+    chunks = parse_chunks(binascii.unhexlify(open(enc_path).read().strip()))
+    log("START", f"{len(chunks)} chunks from {enc_path}")
+    try:
+        await bounded(client.start_notify(MCU_NOTIFY, on_notify), STALL_PIN)
+        await asyncio.sleep(1.0)
+        try:
+            ended, why = await send_all() if await knock() else ("NO_ANSWER", None)
+            if ended is None:
+                log("BUSY", why)
+                print(f"    the thermostat is still busy with an update that broke off. Waiting {SILENCE:.0f} s ...")
+                await asyncio.sleep(SILENCE)
+                ended, why = await send_all() if await knock() else ("NO_ANSWER", None)
+                ended = ended or "STUCK"
+        except Exception as e:                               # noqa: BLE001  the link, or one write
+            log("ERROR", e or type(e).__name__)
+            gone = not isinstance(e, Stalled) and not client.is_connected
+            ended = "LINK_LOST" if gone or isinstance(e, Stalled) else "STUCK"
+            why = "the connection was lost" if gone else e or type(e).__name__
+        log("RESULT", ended, why or "")
+        if why:
+            print(f"    {why}")
+        return ended
+    finally:
+        log_file.close()
 
 
 async def thermostat_version(client, limit=90.0):
@@ -638,23 +752,19 @@ async def main():
     # contrast, cannot disturb the radio at all: measured, a full 236-chunk one logs zero disconnects
     # and ends on the bootloader's acknowledgement. So reconnecting in between would be inventing
     # work.
-    #
-    # flash_thermostat's restart verdicts need to know whether the device dropped the link, so the
-    # flag belongs to whoever owns the connection.
-    dropped = {"v": False}
     print(f"\nconnecting to {args.device} ...")
-    client = await connect(args.device, adapter=args.adapter, timeout=20,
-                           disconnected_callback=lambda _c: dropped.update(v=True))
+    client = await connect(args.device, adapter=args.adapter, timeout=20)
     try:
         print(f"\n1/2 thermostat: {rel['stm8']['file']}  ({rel['stm8']['bytes']} bytes)")
-        verdict = await flash_thermostat(client, stm8_img, log, dropped)
+        verdict = await flash_thermostat(client, stm8_img, log)
         print(f"    ended: {verdict}")
         # TWO GATES BEFORE THE RADIO. The first is the bootloader's own word: `TOOK_IT` is how the
         # transfer ended. The second is the restarted application answering with the version just
         # installed -- thermostat_version says why the radio must not start before that.
         if verdict not in TOOK_IT:
             print(f"\nthe thermostat did not take its image, so THE RADIO HAS NOT BEEN TOUCHED.\n"
-                  f"It still has the firmware it started with and can be updated again.\n"
+                  f"If its display says UPD, it is waiting for the update. LEAVE THE BATTERIES IN, keep "
+                  f"this\ncomputer paired if you paired it, wait a minute and run this again.\n"
                   f"Details: {log}")
             return 1
 

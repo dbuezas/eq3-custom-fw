@@ -144,11 +144,12 @@ It needs root because it opens a raw HCI socket and briefly takes the Bluetooth 
 
 ## If something goes wrong
 
-**A failed transfer is not a dead device.** `flash.py` and `ble_chip_via_uart.py` check before they
-switch over, so a transfer that stops leaves the old firmware in place. Run it again.
+**A failed transfer is not a dead device.** The radio checks its image before it switches over, so a
+radio update that stops leaves the old firmware in place. Run it again.
 
-The thermostat's own bootloader sits in memory that an update never touches, so an interrupted
-thermostat update still leaves a device you can update again over the air, without opening the case.
+The thermostat's own bootloader sits in memory that an update never touches. If its update stops
+halfway, the display shows `UPD` and it waits for another one. **Leave the batteries in**, keep the
+computer paired if you paired it, wait a minute and run `flash.py` again.
 
 Each script starts with a long comment with the details, the traps and the measured numbers. That is
 the reference; this page is the tour.

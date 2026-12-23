@@ -63,7 +63,7 @@ let thermostat: () => Promise<void> = async () => {}
 /** What the thermostat reports when its version is read back after the restart. */
 let reportsVersion: number | null = 200
 /** What `prepareForFlash` answers — the two checks that run before a byte is written. */
-let ready = { paired: true, radioReady: true }
+let ready = { connected: true, paired: true, radioReady: true }
 
 await mock.module('@/device/link', () => ({
   fwVersionAtom: atom<number | null>(148),
@@ -146,7 +146,7 @@ beforeEach(() => {
   called = []
   thermostat = async () => {}
   reportsVersion = 200
-  ready = { paired: true, radioReady: true }
+  ready = { connected: true, paired: true, radioReady: true }
   collapseWaits()
   globalThis.fetch = (async (url: RequestInfo | URL) => {
     const u = String(url)
@@ -275,14 +275,22 @@ test('A THERMOSTAT THAT NEVER ANSWERS AGAIN STOPS THE RUN TOO', async () => {
 test('AND A RADIO THAT CANNOT BE REACHED STOPS BEFORE A BYTE IS WRITTEN', async () => {
   // Checked first on purpose: a run that could not finish the radio's half would leave the chips out
   // of step, and stopping here has cost nothing at all.
-  ready = { paired: true, radioReady: false }
+  ready = { connected: true, paired: true, radioReady: false }
   await start()
   expect(called).toEqual(['prepare'])
   expect(screen().textContent).toContain('Nothing has been written')
 })
 
+test('without a connection it says so, and not that pairing is missing', async () => {
+  ready = { connected: false, paired: false, radioReady: false }
+  await start()
+  expect(called).toEqual(['prepare'])
+  expect(screen().textContent).toMatch(/no connection to the thermostat.*connect again/)
+  expect(screen().textContent).not.toMatch(/wants to be paired with/)
+})
+
 test('an unpaired thermostat is told to pair rather than being flashed', async () => {
-  ready = { paired: false, radioReady: false }
+  ready = { connected: true, paired: false, radioReady: false }
   await start()
   expect(called).toEqual(['prepare'])
   expect(screen().textContent).toMatch(/wants to be paired with/)
