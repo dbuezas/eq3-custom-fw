@@ -25,8 +25,8 @@ IF THE THERMOSTAT HALF FAILS, IT STOPS AND LEAVES THE RADIO ALONE. Between the t
 thermostat's own bootloader to say it took the image, then for the restarted thermostat to answer
 with its new version. If a packet or an answer is lost on the way, it goes on from where it was. If
 the connection drops, or it cannot go on, it stops and starting again is up to you. The display then
-stays on UPD and the thermostat still takes an update: leave the batteries in, wait a minute and
-run this again. Carrying on to the radio is what would leave you with neither. It writes a log and
+stays on UPD and the thermostat still takes an update: leave the batteries in and run this again.
+Carrying on to the radio is what would leave you with neither. It writes a log and
 tells you where. At the end it reconnects and reads which image the radio runs, and says DONE only
 when that is the new one.
 
@@ -100,8 +100,10 @@ class Stalled(Exception):
 STALL_PIN = ("the thermostat did not let this computer subscribe to it. It most likely asks for a "
              "PIN: turn the PIN off in the thermostat's Bluetooth menu, then run this again. "
              "Nothing was sent.")
-STALL_STM8 = ("the connection to the thermostat stalled. Leave the batteries in, wait a minute and run "
-              "this again.")
+# What a person does after a thermostat update that stopped. Short, or it is not read.
+GO_ON = ("DO NOT REMOVE THE BATTERIES. That can change the pairing PIN, and the display cannot show it\n"
+         "while it says UPD. Keep this computer paired if you paired it, and run this again.")
+STALL_STM8 = "the connection to the thermostat stalled.\n" + GO_ON
 STALL_RADIO = ("the connection stalled during the radio's update. The radio only switches to a new "
                "image after the final check, so it is still running its old one: run this again.")
 
@@ -762,9 +764,7 @@ async def main():
         # transfer ended. The second is the restarted application answering with the version just
         # installed -- thermostat_version says why the radio must not start before that.
         if verdict not in TOOK_IT:
-            print(f"\nthe thermostat did not take its image, so THE RADIO HAS NOT BEEN TOUCHED.\n"
-                  f"If its display says UPD, it is waiting for the update. LEAVE THE BATTERIES IN, keep "
-                  f"this\ncomputer paired if you paired it, wait a minute and run this again.\n"
+            print(f"\nthe thermostat did not take its image, so the radio was not updated.\n{GO_ON}\n"
                   f"Details: {log}")
             return 1
 
@@ -777,8 +777,9 @@ async def main():
         print("    waiting for the thermostat to restart (up to a minute or so) ...")
         seen, want = await thermostat_version(client), rel["stm8"]["expect"]
         if seen != want:
-            print(f"\nthe thermostat came back as {seen if seen is not None else 'nothing'} rather than "
-                  f"{want}, so THE RADIO HAS NOT BEEN TOUCHED. It is safe: run this again.")
+            what = ("did not come back after its update" if seen is None
+                    else f"reports version {seen}, not {want}")
+            print(f"\nthe thermostat {what}, so the radio was not updated.\n{GO_ON}")
             return 1
         print("    thermostat restarted and confirmed")
 

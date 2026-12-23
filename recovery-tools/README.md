@@ -148,8 +148,9 @@ It needs root because it opens a raw HCI socket and briefly takes the Bluetooth 
 radio update that stops leaves the old firmware in place. Run it again.
 
 The thermostat's own bootloader sits in memory that an update never touches. If its update stops
-halfway, the display shows `UPD` and it waits for another one. **Leave the batteries in**, keep the
-computer paired if you paired it, wait a minute and run `flash.py` again.
+halfway, the display shows `UPD` and it waits for another one. **Do not remove the batteries**: that can
+change the pairing PIN, and the display cannot show it while it says `UPD`. Keep the computer paired if
+you paired it, and run `flash.py` again.
 
 Each script starts with a long comment with the details, the traps and the measured numbers. That is
 the reference; this page is the tour.
