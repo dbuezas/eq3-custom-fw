@@ -15,7 +15,7 @@ Built on 2.02. Both the radio and the thermostat change.
   reported a failure.
 - **Switching to manual from the app or Home Assistant no longer jumps to another temperature a few
   minutes later.** It now goes straight to the manual temperature, as the MODE button does, and shows
-  it at once. Choosing the comfort or eco temperature while in manual now sticks too. Both came from
+  it immediately. Choosing the comfort or eco temperature while in manual now sticks too. Both came from
   eQ-3's original firmware.
 - **A Home Assistant Bluetooth proxy that knew the thermostat before its first upgrade to 2.x keeps
   working.** It used to fail every request with "Invalid handle" until its saved copy of the
@@ -26,7 +26,7 @@ Built on 2.02. Both the radio and the thermostat change.
   it did not clear at power-up could trigger that by chance.
 - **The `InS` screen no longer drains the battery** after you turn the wheel there or press BOOST
   during `AdA`.
-- **Switching the sensor broadcast back on sends the current values at once.** Home Assistant could get
+- **Switching the sensor broadcast back on sends the current values immediately.** Home Assistant could get
   old ones for about a minute.
 - **On the descaling settings page, one BOOST press answers one question.** Pressed while the page's
   name was still scrolling, it also changed the low-battery setting about ten seconds later.
@@ -38,19 +38,23 @@ Built on 2.02. Both the radio and the thermostat change.
 - **Below 0 °C the valve opens fully, as it should.** The thermostat read such a room as about 2180 °C
   and closed the valve. It now shows and sends the right temperature: `c-0.5`, and whole degrees from
   -10 °C on. This came from eQ-3's original firmware.
-- **After a boost that was switched on twice from the app or Home Assistant, the valve goes back to
-  where it was.** It stayed at the boost's opening for up to two minutes. eQ-3's firmware does it too.
-- **From 23:30 on, the holiday screen proposes 0:00 of the next day as the end.** It proposed 0:00 of
-  the same day, which had already passed, so confirming it started no holiday. eQ-3's firmware does it too.
+- **Fixed a bug in eQ-3's original firmware: after a boost that was switched on twice from the app or
+  Home Assistant, the valve stayed at the boost's opening for up to two minutes.** It now goes back to
+  where it was.
+- **Fixed a bug in eQ-3's original firmware: from 23:30 on, the holiday screen proposed an end that had
+  already passed,** 0:00 of the same day, so confirming it started no holiday. It now proposes 0:00 of
+  the next day.
 - **The boost settings page shows the valve opening a boost really uses.** It showed 0 % until you set
   one, while a boost used 80 %.
-- **Turning the wheel on the programme's `0:00` screen no longer changes the target temperature** when
-  the menu closes by itself. eQ-3's firmware does it too.
-- **The thermostat no longer freezes for 3 seconds shortly after you switch Bluetooth on.** Buttons and
-  commands did nothing in that time. eQ-3's firmware does it too.
-- **Holding BOOST to pair can no longer hang the thermostat.** With 1 pairing PIN in 256, or a radio that
-  did not answer, the display went blank and the heating stopped until the batteries were changed. eQ-3's
-  firmware does it too.
+- **Fixed a bug in eQ-3's original firmware: turning the wheel on the programme's `0:00` screen changed
+  the target temperature** when the menu closed by itself.
+- **Fixed a bug in eQ-3's original firmware: the thermostat froze for 3 seconds shortly after you
+  switched Bluetooth on.** Buttons and commands did nothing in that time.
+- **Fixed a bug in eQ-3's original firmware: holding BOOST to pair could hang the thermostat.** With 1
+  pairing PIN in 256, or a radio that did not answer, the display went blank and the heating stopped
+  until the batteries were changed.
+- **Fixed a bug in eQ-3's original firmware: the open-window icon could appear up to a minute late after a
+  boost.** It now shows as soon as the thermostat notices the window.
 
 ---
 
