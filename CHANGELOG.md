@@ -55,6 +55,9 @@ Built on 2.02. Both the radio and the thermostat change.
   until the batteries were changed.
 - **Fixed a bug in eQ-3's original firmware: the open-window icon could appear up to a minute late after a
   boost.** It now shows as soon as the thermostat notices the window.
+- **Fixed a bug in eQ-3's original firmware: the thermostat could stop answering every command from the app and
+  Home Assistant until the batteries were taken out.** Everything else kept working. It was rare, and more
+  likely with many commands in a row. Now at most that one command is lost.
 
 ---
 
