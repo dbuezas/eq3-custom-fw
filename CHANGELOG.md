@@ -15,7 +15,7 @@ Built on 2.02. Both the radio and the thermostat change.
   reported a failure.
 - **Switching to manual from the app or Home Assistant no longer jumps to another temperature a few
   minutes later.** It now goes straight to the manual temperature, as the MODE button does, and shows
-  it at once. Choosing the comfort or eco temperature while in manual now sticks too. Both came from
+  it immediately. Choosing the comfort or eco temperature while in manual now sticks too. Both came from
   eQ-3's original firmware.
 - **A Home Assistant Bluetooth proxy that knew the thermostat before its first upgrade to 2.x keeps
   working.** It used to fail every request with "Invalid handle" until its saved copy of the
@@ -26,7 +26,7 @@ Built on 2.02. Both the radio and the thermostat change.
   it did not clear at power-up could trigger that by chance.
 - **The `InS` screen no longer drains the battery** after you turn the wheel there or press BOOST
   during `AdA`.
-- **Switching the sensor broadcast back on sends the current values at once.** Home Assistant could get
+- **Switching the sensor broadcast back on sends the current values immediately.** Home Assistant could get
   old ones for about a minute.
 - **On the descaling settings page, one BOOST press answers one question.** Pressed while the page's
   name was still scrolling, it also changed the low-battery setting about ten seconds later.
@@ -51,6 +51,8 @@ Built on 2.02. Both the radio and the thermostat change.
 - **Holding BOOST to pair can no longer hang the thermostat.** With 1 pairing PIN in 256, or a radio that
   did not answer, the display went blank and the heating stopped until the batteries were changed. eQ-3's
   firmware does it too.
+- **Fixed a bug in eQ-3's original firmware: the open-window icon could appear up to a minute late after a
+  boost.** It now shows as soon as the thermostat notices the window.
 
 ---
 
