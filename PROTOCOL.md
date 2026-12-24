@@ -271,8 +271,9 @@ at offsets 2 and 3 are the discriminator: the info reply always has them, a 2.00
 at offset 1 and real payload after it.
 
 **The `<tag>` says which request a reply answers.** It is the command id for a plain acknowledgement,
-and the low byte of the address for a memory read. You need it because the notification channel is
-shared: the thermostat's own once-a-second status push arrives on it too.
+and the low byte of the address for a memory read. You need it because all replies arrive on the same
+channel. If you asked the thermostat to send its screen whenever it changes (`23 01`), those messages
+arrive there too, mixed with the replies.
 
 **Status byte bits:**
 
