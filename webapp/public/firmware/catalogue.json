@@ -52,6 +52,23 @@
       }
     },
     {
+      "version": "2.03",
+      "mod": true,
+      "note": "Everything 2.02 does. Pairing with eQ-3's calor BT app, and many bug fixes, several of them in eQ-3's original firmware.",
+      "stm8": {
+        "file": "stm8-2.03.enc",
+        "bytes": 34816,
+        "sha256": "04482cfb3f52f29847d552faa54cf1756e4a9d9300b34b2a0fdef01fba1765e4",
+        "expect": 203
+      },
+      "radio": {
+        "file": "radio-2.03.bin",
+        "bytes": 28096,
+        "sha256": "3edbf34651a6650bf63eed0046a120c62395fc94d5dc7fe4572e14bfdcc53daf",
+        "expect": "5.3"
+      }
+    },
+    {
       "version": "1.05",
       "mod": false,
       "note": "The earliest firmware here. Little reason to choose it except to see what the thermostat originally shipped with.",

@@ -86,9 +86,9 @@ export function StatusControls() {
   }
 
   /**
-   * For the one command that answers NOTHING. Waiting on `cmd 0x30` would burn every attempt's
-   * timeout and then call a command that worked a failure — the device's own ~1 Hz push is what
-   * shows it landed, within about a second.
+   * For the one command that 2.00 to 2.02 do not answer. Waiting on `cmd 0x30` (window open or
+   * closed) would burn every attempt's timeout there and then call a command that worked a failure —
+   * the device's own ~1 Hz push is what shows it landed, within about a second.
    */
   const tell = (bytes: number[]) => {
     setBusy(true)

@@ -381,9 +381,9 @@ stating a mode.
 not show is worse than no control — but it will show a thermostat that is in it. For example,
 `40 9E 18 1A 27 0C` holds 15 °C until 24 December 2026, 19:30.
 
-**`cmd 0x30` answers nothing. It is the only control command that does not.** A client waiting for
-the usual status reply will time out and report a command that worked as a failure. Read the effect
-from the next status push instead.
+**Telling the thermostat that a window is open or closed (`30 01` / `30 00`) is answered with its full
+status from 2.03 on**, including whether it considers the window open. 2.00 to 2.02 carry it out but
+send no answer, so don't treat their silence as a failure.
 
 **On eQ-3's own firmware a commanded window NEVER closes itself, and this is worth knowing before you
 build against one.** Stock's `30 01` sets a latch that stops the thermostat ever timing the window
@@ -862,8 +862,8 @@ it only reads: `52 00 00 20 01` answers one byte on a development build and noth
 
 ### 5.9 Reserved — do not send
 
-All five are eQ-3's ids. They are listed because an id claimed here is an id nothing else may take,
-not because you would ever send one.
+All but `0x25` are eQ-3's ids. They are listed because an id claimed here is an id nothing else may
+take, not because you would ever send one.
 
 | id | firmware | why it is listed |
 |---|---|---|
@@ -885,6 +885,7 @@ type, and that arm is live. Command id `0xff` above is unrelated and does nothin
 firmware.
 | `0xff` | stock + 2.00 | dead on both — rejected by the length gate before it is dispatched |
 | `0x90` | stock + 2.00 | internal on both — the radio hands the pairing PIN up to the thermostat with it |
+| `0x25` | 2.03 only | the radio tells the thermostat that the calor BT pairing mode has ended, so the PIN leaves the display. A phone can send it too; it only takes the PIN screen down early |
 
 ---
 
@@ -961,7 +962,7 @@ checklist.
 
 | trap | what it looks like |
 |---|---|
-| Silence after a command | Could be a dropped packet, an id this firmware does not have, or `cmd 0x30`, which never answers |
+| Silence after a command | Could be a dropped packet, an id this firmware does not have, or an open-window command (`cmd 0x30`) sent to 2.00, 2.01 or 2.02, which carry it out without answering |
 | A scan that finds nothing | Weak evidence. Some hosts receive a tenth of what others do |
 | No `0xFCD2` in the advert | The broadcast is switched off, not the device. Say so; do not keep showing old readings |
 | Half the broadcast values are stale | Normal — two sets alternate. Timestamp each value, not the advertisement |

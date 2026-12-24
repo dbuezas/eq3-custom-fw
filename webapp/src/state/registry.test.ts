@@ -176,6 +176,25 @@ test('an import keeps THIS origin’s reconnect handle, which the file cannot ca
   expect(row.deviceId).toBe('granted-here') // ...except for the handle, which is not in the file
 })
 
+test('where the handle is the MAC (the Android app), an import rebuilds it, and keeps a local one', () => {
+  const local = fresh()
+  local.upsert({ mac: '00:1a:22:aa:bb:cc', name: 'Living', deviceId: 'granted-here' })
+  const file = toExport({
+    version: 1,
+    devices: [
+      { id: '00:1a:22:aa:bb:cc', mac: '00:1a:22:aa:bb:cc', name: 'Living' },
+      { id: '00:1a:22:dd:ee:ff', mac: '00:1a:22:dd:ee:ff', name: 'Bedroom' },
+      { id: 'OEQ0000001', serial: 'OEQ0000001', name: 'Stock' },
+    ],
+    presets: [],
+  })
+  local.importJson(file, (mac) => mac.toUpperCase())
+
+  expect(local.get('00:1a:22:aa:bb:cc')?.deviceId).toBe('granted-here')
+  expect(local.get('00:1a:22:dd:ee:ff')?.deviceId).toBe('00:1A:22:DD:EE:FF')
+  expect(local.get('OEQ0000001')?.deviceId).toBeUndefined() // no MAC, no handle
+})
+
 test('saved programmes travel in the export and come back on import', () => {
   const week = [[{ until: 144, temp: 42 }]]
   const a = fresh()

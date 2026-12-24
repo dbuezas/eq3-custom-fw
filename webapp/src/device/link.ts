@@ -947,10 +947,10 @@ export function request(
 }
 
 /**
- * Send a command that ANSWERS NOTHING, and do not wait for one.
+ * Send a command that MAY NOT ANSWER, and do not wait for it.
  *
- * A handful of ids genuinely have no reply — `cmd 0x30` (window open) ends without ever calling the
- * status builder `[binary]`, `[manually verified]`. Putting one through `request()` would wait out
+ * A handful of ids have no reply, and `cmd 0x30` (window open) has none before 2.03
+ * `[binary]`, `[manually verified]`. Putting one through `request()` would wait out
  * every attempt's timeout and then report a working command as a failure, so those get this
  * instead. It still goes through the SAME queue, which is what `W6` protects: one write in flight,
  * whether or not anybody is listening for an answer.
@@ -1400,6 +1400,10 @@ async function open(d: BluetoothDevice) {
   // range and answer at all.
   const server = await bounded('connecting', CONNECT_TIMEOUT_MS, d.gatt!.connect()).catch(
     (e: unknown) => {
+      // GIVING UP CANCELS THE ATTEMPT. Otherwise a connection the platform completes a moment later
+      // is held with no link behind it, and the thermostat, which takes one at a time, refuses
+      // everybody else until something hangs it up.
+      d.gatt!.disconnect()
       // HEARD BUT NOT CONNECTABLE IS USUALLY SOMEBODY ELSE'S LINK `[owner]`. The thermostat takes
       // one connection at a time and keeps broadcasting while it is held, so a unit that is plainly
       // on the air and still refuses is most often held by Home Assistant's own thermostat

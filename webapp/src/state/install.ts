@@ -34,6 +34,8 @@
  */
 import { atom, getDefaultStore } from 'jotai'
 
+import { IS_ANDROID_APP } from '@/device/nativeBridge'
+
 /** What Chrome hands us. It is not in the DOM types, and only `prompt` is used. */
 export type InstallEvent = Event & {
   prompt: () => Promise<void>
@@ -47,12 +49,14 @@ export const installOfferAtom = atom<InstallEvent | null>(null)
  *
  * Read once, at module load: a page opened in a tab does not become a standalone window without
  * being loaded again. `navigator.standalone` is the older iOS spelling, kept because it costs one
- * clause and answers on browsers that never learned the media query.
+ * clause and answers on browsers that never learned the media query. The Android app is installed by
+ * definition.
  */
 export const RUNNING_INSTALLED =
-  typeof window !== 'undefined' &&
-  (window.matchMedia?.('(display-mode: standalone)').matches ||
-    (navigator as { standalone?: boolean }).standalone === true)
+  IS_ANDROID_APP ||
+  (typeof window !== 'undefined' &&
+    (window.matchMedia?.('(display-mode: standalone)').matches ||
+      (navigator as { standalone?: boolean }).standalone === true))
 
 // `typeof window` because this module is imported by tests that run with no DOM at all.
 if (typeof window !== 'undefined') {

@@ -1,3 +1,6 @@
+// FIRST OF ALL: inside the Android app this puts Web Bluetooth in place before any module reads it.
+import './device/androidHost'
+
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 

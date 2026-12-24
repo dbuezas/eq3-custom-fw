@@ -42,8 +42,27 @@ A freshly flashed thermostat asks for the date and does nothing until it has one
 heating, no broadcasts. Set it from the page, from eQ-3's own app, or from Home Assistant. That is
 normal, not a failure.
 
-**Watch out: eQ-3's Calor BT app cannot add a thermostat that runs this firmware.** See the
-workaround in [#15](https://github.com/dbuezas/eq3-custom-fw/issues/15).
+## Pairing with the original app
+
+eQ-3's **calor BT** app only adds a thermostat whose radio looks like eQ-3's own. The thermostat has
+a menu entry that makes it look like that for a while:
+
+1. In the calor BT app, start **Teach-in device**.
+2. On the thermostat, hold **MODE** to open the menu. Turn the wheel to the `bLuE` page and press
+   **BOOST**.
+3. Turn the wheel to the last entry, whose label scrolls `calor BT pairing`, and press **BOOST**.
+4. The display now shows the pairing PIN, in two halves. The app finds the thermostat. When the phone
+   asks for the PIN, type it in. On Android, confirm the "pair?" question first: the phone gives you
+   about 30 seconds for both.
+
+The display goes back to normal when the pairing is done. The entry also ends by itself after 10
+minutes, and any key on the thermostat ends it at once. While it runs, the thermostat sends no
+BTHome broadcasts and shows the original firmware's version (4.6) to everything that connects.
+
+**Keep everything else away from the thermostat while you do this.** The first device that pairs
+ends the entry, whichever device it is. Home Assistant, a Bluetooth proxy (ESPHome or another one)
+and any other app that connects to the thermostat can take the pairing before the calor BT app gets
+to it. Turn them off, or move them out of range, until the app has added the thermostat.
 
 ## Warning
 

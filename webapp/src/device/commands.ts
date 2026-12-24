@@ -65,13 +65,12 @@ export const setLock = (on: boolean) => [0x80, on ? 1 : 0, 0]
 /**
  * `cmd 0x30` — tell the thermostat a window is open, or closed.
  *
- * **IT ANSWERS NOTHING AT ALL** `[binary]`, `[manually verified]`. Its handler ends without ever
- * calling the status builder, unlike every other control here — so it must be SENT, never
- * requested: waiting for a reply would time out every attempt and report a command that worked as
- * a failure. The effect shows up in the device's own ~1 Hz status push, within a second. Measured:
- * a 2-byte `30 01` moved the target from 17.0 to 12.0 °C and `30 00` put it back, with no reply to
- * either. (The radio chip pads the write out to the 16 bytes this id's length gate wants, which is
- * why two bytes are enough.)
+ * **2.00 TO 2.02 DO NOT ANSWER IT** `[binary]`, `[manually verified]`; from 2.03 on it answers with the
+ * status, like the other controls. This page meets all of them, so it must be SENT, never requested:
+ * waiting for a reply would time out every attempt on the older ones and report a command that worked
+ * as a failure. The effect shows up in the device's own ~1 Hz status push, within a second. Measured:
+ * a 2-byte `30 01` moved the target from 17.0 to 12.0 °C and `30 00` put it back. (The radio chip pads
+ * the write out to the 16 bytes this id's length gate wants, which is why two bytes are enough.)
  *
  * **HOW LONG IT STAYS OPEN IS THE OWNER'S OWN `Win` DURATION, not this command's** — `setWindowConfig`
  * in `device/config.ts` owns that rule. So the app must not present this as a switch that stays where

@@ -21,11 +21,14 @@ import { HintCard } from '@/components/HintCard'
 import { InstallHint } from '@/components/InstallHint'
 import { ENABLE_HINT, SUPPORTED, resetDevice } from '@/device/advert'
 import { KEY_CHARS, cleanKey, spellsClear } from '@/device/access'
+import { handleForImportedMac } from '@/device/androidBluetooth'
+import { IS_ANDROID_APP } from '@/device/nativeBridge'
 import {
   REOPEN_HINT,
   connect,
   connectTo,
   disconnect,
+  refreshGranted,
   settledRow,
   unsavedLinkAtom,
 } from '@/device/link'
@@ -39,6 +42,7 @@ import {
   grantedAtom,
   grantedSettledAtom,
   linkFor,
+  openAboutAtom,
   openIdAtom,
   openUnsavedAtom,
   registryAtom,
@@ -75,6 +79,7 @@ export function DeviceList() {
   const granted = useAtomValue(grantedAtom)
   const grantedSettled = useAtomValue(grantedSettledAtom)
   const openId = useSetAtom(openIdAtom)
+  const openAbout = useSetAtom(openAboutAtom)
   // The chooser flow is shared with the bar inside a thermostat and with the could-not-open dialog
   // — see `device/useChooseFor.ts` for why all three are the same thing.
   const chooseFor = useChooseFor()
@@ -247,8 +252,10 @@ export function DeviceList() {
 
   const importFile = async (f: File) => {
     try {
-      const n = registry.importJson(await f.text())
+      const n = registry.importJson(await f.text(), handleForImportedMac)
       log(`imported ${counted(n.devices, n.presets)}`)
+      // Where an import also grants (the Android app), its thermostats are watched and connectable now.
+      void refreshGranted()
     } catch (e) {
       log(`that file could not be read: ${e instanceof Error ? e.message : String(e)}`)
     }
@@ -387,6 +394,11 @@ export function DeviceList() {
         >
           <Download /> Export
         </Button>
+        {IS_ANDROID_APP && (
+          <Button variant="outline" className="flex-1 text-muted-foreground" onClick={openAbout}>
+            <Info /> About
+          </Button>
+        )}
         {/* THE ONE RAW INPUT LEFT IN THE APP, and deliberately: a file picker can only be opened
             by clicking a real `<input type="file">`, so it is hidden and the visible Import button
             clicks it. Styling it would be pointless — it is never seen. */}

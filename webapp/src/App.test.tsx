@@ -23,6 +23,7 @@ test('with nothing saved, the app renders its empty front door', () => {
   const html = renderToString(<App />)
   expect(html).toContain('Thermostats')
   expect(html).toContain('No thermostats yet')
+  expect(html).not.toContain('About')
   // The tabs do not exist until a thermostat is picked — see App.tsx's header. It asserts the tab
   // BAR and not a tab's LABEL, because `Install` is also the word on the front door's own
   // install-this-app row. `<nav>` is the tab bar and the app has no other.
