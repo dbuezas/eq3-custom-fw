@@ -54,7 +54,7 @@
     {
       "version": "2.03",
       "mod": true,
-      "note": "Everything 2.02 does. Switching automatic open-window detection on or off now answers the app and Home Assistant, and switching to manual from them no longer jumps to another temperature a few minutes later.",
+      "note": "Everything 2.02 does. Pairing with eQ-3's calor BT app, and many bug fixes, several of them in eQ-3's original firmware.",
       "stm8": {
         "file": "stm8-2.03.enc",
         "bytes": 34816,
