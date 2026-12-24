@@ -13,6 +13,8 @@ Built on 2.02. Both the radio and the thermostat change.
 - **Switching automatic open-window detection on or off no longer ends in an error.** The change was
   always saved, but the thermostat sent no reply, so the app and Home Assistant waited and then
   reported a failure.
+- **The thermostat now confirms when Home Assistant or the app tells it that a window was opened or
+  closed.** It did it without answering, so a lost message looked the same as one that worked.
 - **Switching to manual from the app or Home Assistant no longer jumps to another temperature a few
   minutes later.** It now goes straight to the manual temperature, as the MODE button does, and shows
   it immediately. Choosing the comfort or eco temperature while in manual now sticks too. Both came from

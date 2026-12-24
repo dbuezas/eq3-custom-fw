@@ -58,7 +58,7 @@
       "stm8": {
         "file": "stm8-2.03.enc",
         "bytes": 34816,
-        "sha256": "1b39e26aab72241e133c41b7e0ce8830a15c0acb55a14084b604226767432132",
+        "sha256": "04482cfb3f52f29847d552faa54cf1756e4a9d9300b34b2a0fdef01fba1765e4",
         "expect": 203
       },
       "radio": {
