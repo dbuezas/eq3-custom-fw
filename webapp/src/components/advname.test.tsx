@@ -11,6 +11,8 @@
  */
 // The DOM comes from `test-preload.ts`, which registers it once for the whole run — see there for
 // why it cannot be done here.
+import type { KeyStatus } from '@/device/access'
+
 const { afterAll, afterEach, beforeEach, expect, mock, test } = await import('bun:test')
 
 /**
@@ -22,6 +24,7 @@ const { afterAll, afterEach, beforeEach, expect, mock, test } = await import('bu
 const realLink = { ...(await import('@/device/link')) }
 const { atom, getDefaultStore } = await import('jotai')
 const store = getDefaultStore()
+const { decodeKeyStatus } = await import('@/device/access')
 // The REAL decoder and matcher, so the stand-in for `chaseAdvName` turns bytes into a report exactly
 // as `link.ts` does. A second decoder here would be a second thing to get wrong.
 const { decodeAdvName: decode } = await import('@/device/advname')
@@ -40,6 +43,9 @@ const linkState = atom<'disconnected' | 'connecting' | 'connected'>('connected')
  *  is the real sequence: by the time anybody can tap Install, the connect path has already asked. */
 const advName = atom<{ name: string; max: number; error: string | null } | null | undefined>(undefined)
 
+/** What the connection read about the key. Null, as on a radio that has not answered yet. */
+const keyStatus = atom<KeyStatus | null>(null)
+
 await mock.module('@/device/link', () => ({
   // The atoms `state/atoms.ts` re-exports. Real atoms, so the store and the derived `capsAtom`
   // behave exactly as they do in the app — a connected thermostat running our firmware on both
@@ -56,7 +62,7 @@ await mock.module('@/device/link', () => ({
   repliesAtom: atom(0),
   statusAtom: atom(null),
   advNameAtom: advName,
-  keyStatusAtom: atom(null),
+  keyStatusAtom: keyStatus,
   request: async (bytes: number[], match: (b: Uint8Array) => boolean) => {
     sent.push(bytes)
     const r = answer(bytes)
@@ -148,6 +154,7 @@ beforeEach(() => {
   answer = () => null
   store.set(linkState, 'connected')
   store.set(advName, undefined)
+  store.set(keyStatus, null)
 })
 
 afterEach(async () => {
@@ -332,4 +339,38 @@ test('the row shows what the CONNECTION already learnt, and a lost re-read does 
   expect(rowText()).toContain('eQ3-Living room')
   const row = [...host.querySelectorAll('button')].find((b) => b.textContent?.includes('Bluetooth name'))!
   expect(row.hasAttribute('disabled')).toBe(false)
+})
+
+/* ---- the encryption key, on the same tab and against the same fake device ----------------------- */
+
+/** The thermostat's answer to `51 01 A5`: how many bytes of the key it read back, 0 when refused. */
+const keyAnswer = (present: number, readBack: number) => [
+  0x51, 0x01, present, present, readBack ? 1 : 0, 1, readBack, 0x00, 0x1a, 0x22, 0xaa, 0xbb, 0xcc,
+]
+
+const setRandomKey = async () => {
+  store.set(keyStatus, decodeKeyStatus(new Uint8Array(keyAnswer(0, 16))))
+  await mount()
+  await click('Encryption key')
+  await click('Generate a random key')
+  await click('Set this key')
+}
+
+test('a key the thermostat did not store is an error, and the sheet stays open', async () => {
+  answer = (b) => (b[0] === 0x51 && b[1] === 0x01 ? keyAnswer(0, 0) : null)
+  await setRandomKey()
+  expect(screen().textContent).toMatch(/The key was not saved/)
+  expect(screen().querySelector('#devkey')).not.toBeNull()
+})
+
+test('the same when an older key is still in use', async () => {
+  answer = (b) => (b[0] === 0x51 && b[1] === 0x01 ? keyAnswer(1, 0) : null)
+  await setRandomKey()
+  expect(screen().textContent).toMatch(/The key was not saved/)
+})
+
+test('a stored key closes the sheet', async () => {
+  answer = (b) => (b[0] === 0x51 && b[1] === 0x01 ? keyAnswer(1, 16) : null)
+  await setRandomKey()
+  expect(screen().querySelector('#devkey')).toBeNull()
 })

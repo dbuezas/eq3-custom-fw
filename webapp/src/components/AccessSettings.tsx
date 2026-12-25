@@ -28,6 +28,7 @@ import {
   isPinReply,
   isSwitchReply,
   isUnpairReply,
+  keyStored,
   pinAccepted,
   unpairAccepted,
   unpairAll,
@@ -382,20 +383,32 @@ export function AccessSettings() {
             const r = await request(apply, isKeyStatus, 1)
             const st = r && decodeKeyStatus(r)
             if (st) noteKeyStatus(st)
-            else log('the key was sent, but the thermostat’s confirmation did not arrive')
             expectReplyUnderNewKey(null)
+            // REFUSED: the thermostat goes on with whatever it held, so the app's copy and the
+            // sealing stay as they are, and the sheet stays open to say what to do.
+            if (r && !keyStored(r)) {
+              const error = key
+                ? 'The key was not saved because the thermostat’s memory is full. Use “Unpair all”, then set the key again.'
+                : 'The key was not removed because the thermostat’s memory is full. Use “Unpair all”, then remove the key again.'
+              log(error)
+              return error
+            }
             // KEEP THE APP'S COPY IN STEP. The device will never tell us this key again, so a key
             // set here and not stored here is one the broadcast can no longer be decoded with.
             // THE KEY AND NOTHING ELSE. Spreading the whole row here would republish the name this
             // closure captured, undoing a rename made since — see `registry.upsert`.
             if (device) registry.upsert({ id: device.id, key: key || undefined })
-            log(key ? 'key set on the thermostat, and saved here' : 'key cleared')
+            log(
+              (key ? 'key set on the thermostat, and saved here' : 'key cleared') +
+                (r ? '' : ', but the thermostat’s confirmation did not arrive'),
+            )
             setOpen(null)
             // RE-ARM IN PLACE, DO NOT HANG UP `[owner]`. Those writes went out under the OLD key and
             // everything after them must use the new one, which the thermostat has already adopted.
             // The row was updated a line above, so this picks the new key up and the next command is
             // sealed with it — the link never goes away, which is what the owner asked for.
             await rearmSealing()
+            return null
           }}
         />
       )}
@@ -875,9 +888,11 @@ function KeySheet({
 }: {
   status: KeyStatus | null
   onClose: () => void
-  onSet: (writes: number[][], key: string) => Promise<void>
+  /** Resolves to why the thermostat did not take it, or null when it did. */
+  onSet: (writes: number[][], key: string) => Promise<string | null>
 }) {
   const [key, setKey] = useState('')
+  const [error, setError] = useState<string | null>(null)
   // SENDING THIS TAKES SECONDS: three writes, each retried, so a bad moment on the radio runs it to
   // fifteen. An unchanged dialog with a live Set button through all of that is indistinguishable
   // from a button that did nothing, and pressing it again queues the whole thing a second time.
@@ -885,7 +900,10 @@ function KeySheet({
   const writes = setDeviceKey(key)
   const send = (w: number[][], k: string) => {
     setBusy(true)
-    void onSet(w, k).finally(() => setBusy(false))
+    setError(null)
+    void onSet(w, k)
+      .then(setError)
+      .finally(() => setBusy(false))
   }
   return (
     <Sheet title="Encryption key" onClose={onClose}>
@@ -984,6 +1002,11 @@ function KeySheet({
             <Dices /> Generate a random key
           </Button>
         </div>
+        {error && (
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
         {/* ALL ZEROS IS REFUSED, exactly as the PIN sheet refuses `000000` — it is how "clear" is
             spelled on the wire, so setting it would turn encryption OFF over a field reading 32/32.
             `access.ts`, `spellsClear`. Clearing has its own button below. */}

@@ -231,6 +231,16 @@ export type KeyStatus = {
   mac: string
 }
 
+/**
+ * Whether the radio stored what an apply (`51 01`) sent, a key or the sixteen zeros that clear one.
+ * Only meaningful on that reply.
+ *
+ * **`present` CANNOT ANSWER THIS** `[binary]`. When the radio's memory is too full it refuses the
+ * write, and a key it already held stays in use until it restarts, so `present` still reads true.
+ * The byte is how many bytes it read back from its memory: 16 when stored, 0 when refused.
+ */
+export const keyStored = (b: Reply) => b[6] === KEY_CHARS / 2
+
 export function decodeKeyStatus(b: Reply): KeyStatus | null {
   if (b.length < 13 || b[0] !== 0x51) return null
   const cfg = b[5]!

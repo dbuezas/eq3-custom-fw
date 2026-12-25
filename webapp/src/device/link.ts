@@ -738,6 +738,23 @@ function onNotify(l: Link, e: Event) {
 }
 
 /**
+ * Open a sealed frame, while a key change is under way with either key.
+ *
+ * The answer to a key change comes back under the new key when the radio stored it, and under the old
+ * one when it refused, because the old key is then still in use (`expectReplyUnderNewKey`).
+ */
+async function openUnderEitherKey(l: Link, raw: Uint8Array) {
+  if (l.replyKey) {
+    try {
+      return await openReply(l.replyKey, l.session!, raw)
+    } catch {
+      // Not under the new key, so the one below is the last chance and its error is the one to report.
+    }
+  }
+  return openReply(l.sealKey!, l.session!, raw)
+}
+
+/**
  * One notification, opened if it was sealed, reassembled if it was a fragment, then delivered.
  *
  * **THE NOTIFY CHANNEL IS MIXED and that is by design**: only the thermostat's relayed replies are
@@ -761,7 +778,7 @@ async function deliver(l: Link, raw: Uint8Array, onEncrypted: boolean) {
       // A REPLY WIDER THAN ONE AIR-SAFE NOTIFICATION ARRIVES IN FRAGMENTS. Reassembly and the
       // lost-notification check are `sealed.ts`'s `reassembler`, which says why the counter and not
       // the marker is what makes a missing FIRST fragment detectable at all.
-      const whole = l.frags.push(await openReply(l.replyKey ?? l.sealKey, l.session, raw))
+      const whole = l.frags.push(await openUnderEitherKey(l, raw))
       if (!whole) return // buffered, or dropped as the tail of a reply we never saw the start of
       data = whole
     } catch (e) {
