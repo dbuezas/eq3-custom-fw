@@ -22,7 +22,7 @@ changes what you can expect, and nowhere else.
 |---|---|---|---|
 | firmware | 2.00 only | stock + 2.00 | 2.00 only |
 | needs a connection | no | yes | yes |
-| needs pairing | no | only if the owner turned the **pairing PIN** on | **never** — the **encryption key** is what lets you in |
+| needs pairing | no | yes by default, with the **pairing PIN**; from 2.00 the owner can turn it off | **never** — the **encryption key** is what lets you in |
 | how often | about once a second | on request, plus a push about once a second | on request |
 | can it change anything | no | yes | yes |
 | hidden from others in range | only once an encryption key is set | only if the pairing PIN is on and you paired | always |
@@ -201,9 +201,14 @@ ask which radio image is running.
 
 ### The pairing PIN
 
-Off by default on 2.00. When the owner turns it on, standard Bluetooth pairing with a six-digit
-passkey is demanded, and **every characteristic in the thermostat service refuses an unpaired
-central** — reads, writes and notifications alike. The PIN is shown on the thermostat's own screen.
+**On by default**, and on again after a factory reset. While it is on, standard Bluetooth pairing with
+a six-digit passkey is demanded, and **every characteristic in the thermostat service refuses an
+unpaired central** — reads, writes and notifications alike. The PIN is shown on the thermostat's own
+screen. The owner can turn it off with `PIn CodE` on the thermostat's Bluetooth page, or a paired
+client with `1D 02 00`.
+
+**The encryption key is separate, and there is none by default.** Setting or clearing it does not
+change whether the PIN is demanded.
 
 The encrypted pair above is deliberately *not* gated: the encryption key is what lets you in. That is how
 a client gets back into a thermostat whose PIN it does not know.
@@ -652,7 +657,7 @@ even on a thermostat already running 2.00. A stock radio drops them and says not
 |---|---|
 | 0 | Bluetooth on or off |
 | 1 | broadcast the readings, on or off |
-| 2 | demand the pairing PIN before anything can be read or written |
+| 2 | demand the pairing PIN before anything can be read or written; on by default |
 | 3 | **refused, always** — starting pairing is something a person does standing at the thermostat |
 
 **`1D 00 00` takes the radio down and you may not get a reply.** The way back is the Bluetooth page
