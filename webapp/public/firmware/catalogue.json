@@ -69,6 +69,23 @@
       }
     },
     {
+      "version": "2.04",
+      "mod": true,
+      "note": "Everything 2.03 does. The encryption key, the PIN and the name are always saved: at most three phones or computers can be paired.",
+      "stm8": {
+        "file": "stm8-2.04.enc",
+        "bytes": 34816,
+        "sha256": "386890caaa171b7f98f2f914f2a772897402cf0f556f9c066e24b888e918d794",
+        "expect": 204
+      },
+      "radio": {
+        "file": "radio-2.04.bin",
+        "bytes": 28176,
+        "sha256": "42f7bd92a8a6fcde0e88b83ce6f99d0cea9eae0059a8255d30433411fb27d4cb",
+        "expect": "5.4"
+      }
+    },
+    {
       "version": "1.05",
       "mod": false,
       "note": "The earliest firmware here. Little reason to choose it except to see what the thermostat originally shipped with.",
