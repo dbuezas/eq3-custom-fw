@@ -5,7 +5,7 @@
 - **The encryption key, the PIN and the name are always saved.** With several phones paired, the
   Bluetooth chip's memory could be too full to keep them. The thermostat now remembers at most three
   paired phones or computers, and a fourth replaces one of them. If more are paired when you install
-  this version, the last ones are removed: forget the thermostat on those and pair again. (Fixes #55)
+  this version, the last ones are removed: forget the thermostat on those and pair again. (Fixes #55, PR #57)
 
 ## 2.03
 
