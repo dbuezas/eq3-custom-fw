@@ -1,6 +1,13 @@
 # What's new
 
-## 2.03 — this firmware
+## 2.04 — this firmware
+
+- **The encryption key, the PIN and the name are always saved.** With several phones paired, the
+  Bluetooth chip's memory could be too full to keep them. The thermostat now remembers at most three
+  paired phones or computers, and a fourth replaces one of them. If more are paired when you install
+  this version, the last ones are removed: forget the thermostat on those and pair again. (Fixes #55)
+
+## 2.03
 
 - **eQ-3's calor BT app can add the thermostat.** A new last entry in the thermostat's Bluetooth
   menu, `calor BT pairing`, makes it look like an original thermostat until the phone has paired, for

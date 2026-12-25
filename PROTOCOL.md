@@ -714,6 +714,10 @@ and the `A5` is a guard byte, not a parameter — a bare `1F` is refused. **Noth
 live link keeps working on a session key already agreed, and what has gone is the bonding key the
 *next* connection would have used.
 
+**From 2.04 the thermostat remembers at most three paired devices**, so that its radio always has room
+to save the PIN, the encryption key and the name. A fourth takes the place of one of them. Older
+versions remember up to five, and with four or five the radio can refuse to save any of those.
+
 **Those are Bluetooth's own pairing keys, not the encryption key below.** `cmd 0x1F` does not touch
 `cmd 0x51`'s key and does not affect the encrypted channel or the broadcast — a client holding the
 encryption key is unaffected by a re-pairing, which is the whole point of it.
@@ -723,6 +727,10 @@ encryption key is unaffected by a re-pairing, which is the whole point of it.
 anything. Both `51 01` and `51 02` answer
 `51 <sub> <key in force> <advert encrypted> <store read> <flags> <result> <device MAC × 6>` —
 **and that MAC is how a macOS client learns the address it cannot scan.**
+
+**Check `result` after `51 01`**: `0x10` means the key was saved, `0x00` that the radio's memory was too
+full and it was not. `key in force` cannot tell you, because a key that was already there stays in use
+until the radio restarts. The answer to a refused change then comes back under that old key.
 
 **Setting a key is the whole of switching encryption on.** There is no second switch: with a key, the
 broadcast is encrypted and the encrypted channel starts accepting frames; with none, neither happens.
