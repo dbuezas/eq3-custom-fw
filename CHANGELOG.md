@@ -168,9 +168,9 @@ version at any time.
 
 Two words used throughout, because the thermostat has two separate secrets:
 
-- **pairing PIN** — the code a phone is asked for before it may connect. Optional, off by default.
+- **pairing PIN** — the code a phone is asked for before it may connect. On by default; you can turn it off.
 - **encryption key** — a 16-byte key you choose. Setting one encrypts the Home Assistant broadcast
-  and opens a second, pair-free way in. Also optional.
+  and opens a second, pair-free way in. Optional, and not set by default.
 
 ---
 
@@ -255,7 +255,7 @@ the wheel, each item showing its current state:
 |---|---|
 | `EnAbLE` | Bluetooth on or off |
 | `btHomE` | broadcast readings to Home Assistant, on or off. Off really stops the work, not just the transmission |
-| `PIn CodE` | demand the pairing PIN before anything can be read or written. Off by default |
+| `PIn CodE` | demand the pairing PIN before anything can be read or written. On by default |
 | `PAIrInG` | start pairing now, and show the PIN three digits at a time |
 | `unPAIr ALL` | forget every phone that has ever paired. Asks you to confirm |
 | `0.5` `1.0` `2.0` | how often the thermostat announces itself, in seconds. `1.0` is the default |
@@ -326,7 +326,8 @@ mod's settings, the pairing PIN and the encryption key along with everything els
 
 ## Pairing PIN and encryption key
 
-- **Pairing is off until you switch it on.** No PIN dance to talk to your own thermostat.
+- **The pairing PIN is on by default, and you can switch it off** on the Bluetooth page if you don't
+  want to pair.
 - **Set a fixed pairing PIN** if you want one, and **it survives a battery change** — it did not before.
 - The PIN also **covers firmware updates**, not just the controls. A lock with an "install anything"
   door beside it would not be a lock.
