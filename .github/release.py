@@ -19,8 +19,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FIRMWARE = ROOT / "webapp/public/firmware"
-INSTALL = """**To install it**, open the [web page](https://dbuezas.github.io/eq3-custom-fw/) and choose this version. It updates
-both chips. The files below are the same ones, for other programs.
+INSTALL = """**To install it:**
+- **From 2.00 or later:** update from Home Assistant, with the latest version of [my eQ-3 integration](https://github.com/dbuezas/eq3btsmart), or from the [web page](https://dbuezas.github.io/eq3-custom-fw/).
+- **From versions up to 1.48:** update from the [web page](https://dbuezas.github.io/eq3-custom-fw/).
+
+Both ways update both chips. The files below are the same ones, for other programs.
 """
 
 

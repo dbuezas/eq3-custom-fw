@@ -2,64 +2,62 @@
 
 ## 2.03 — this firmware
 
-Built on 2.02. Both the radio and the thermostat change.
-
 - **eQ-3's calor BT app can add the thermostat.** A new last entry in the thermostat's Bluetooth
   menu, `calor BT pairing`, makes it look like an original thermostat until the phone has paired, for
-  at most 10 minutes. The README's "Pairing with the original app" has the steps.
+  at most 10 minutes. The README's "Pairing with the original app" has the steps. (Fixes #15, PR #30)
 - **A locked thermostat shows its normal screen again.** `LOC` appears for two seconds when you lock
   it or touch a locked button or the wheel, and `UnLO` for two seconds when you unlock it. Messages
-  from Home Assistant now show while it is locked, too.
+  from Home Assistant now show while it is locked, too. (Fixes #7, PR #32)
 - **Switching automatic open-window detection on or off no longer ends in an error.** The change was
   always saved, but the thermostat sent no reply, so the app and Home Assistant waited and then
-  reported a failure.
+  reported a failure. (Fixes #23)
 - **The thermostat now confirms when Home Assistant or the app tells it that a window was opened or
-  closed.** It did it without answering, so a lost message looked the same as one that worked.
+  closed.** It did it without answering, so a lost message looked the same as one that worked. (PR #52)
 - **Switching to manual from the app or Home Assistant no longer jumps to another temperature a few
   minutes later.** It now goes straight to the manual temperature, as the MODE button does, and shows
   it immediately. Choosing the comfort or eco temperature while in manual now sticks too. Both came from
-  eQ-3's original firmware.
+  eQ-3's original firmware. (Fixes #13, PR #26)
 - **A Home Assistant Bluetooth proxy that knew the thermostat before its first upgrade to 2.x keeps
   working.** It used to fail every request with "Invalid handle" until its saved copy of the
-  thermostat's Bluetooth layout was cleared. Now the old layout keeps working.
+  thermostat's Bluetooth layout was cleared. Now the old layout keeps working. (Fixes #28, PR #29)
 - **The factory reset in the thermostat's own menu now restarts cleanly.** Since 2.00 it ran random
-  memory for a moment before the restart. The reset from the app was not affected.
+  memory for a moment before the restart. The reset from the app was not affected. (Fixes #33, PR #35)
 - **A battery change can no longer make the thermostat forget all paired phones.** Since 2.00 a value
-  it did not clear at power-up could trigger that by chance.
+  it did not clear at power-up could trigger that by chance. (Fixes #37, PR #38)
 - **The `InS` screen no longer drains the battery** after you turn the wheel there or press BOOST
-  during `AdA`.
+  during `AdA`. (Fixes #37, PR #38)
 - **Switching the sensor broadcast back on sends the current values immediately.** Home Assistant could get
-  old ones for about a minute.
+  old ones for about a minute. (Fixes #37, PR #38)
 - **On the descaling settings page, one BOOST press answers one question.** Pressed while the page's
-  name was still scrolling, it also changed the low-battery setting about ten seconds later.
+  name was still scrolling, it also changed the low-battery setting about ten seconds later. (Fixes #37, PR #38)
 - **The Bluetooth, screens and buttons settings pages stay open while you use them.** They closed about
-  a minute after you opened them, whatever you were doing.
+  a minute after you opened them, whatever you were doing. (PR #39)
 - **The summer-time page shows `On` or `OFF` after you press BOOST**, not `tAr0` or `tAr1`. The setting
-  itself was always saved right.
-- **A short remote press of COMFORT works.** Only a longer one did.
+  itself was always saved right. (PR #39)
+- **A short remote press of COMFORT works.** Only a longer one did. (PR #39)
 - **Below 0 °C the valve opens fully, as it should.** The thermostat read such a room as about 2180 °C
   and closed the valve. It now shows and sends the right temperature: `c-0.5`, and whole degrees from
-  -10 °C on. This came from eQ-3's original firmware.
+  -10 °C on. This came from eQ-3's original firmware. (Fixes #34, PR #40)
 - **Fixed a bug in eQ-3's original firmware: after a boost that was switched on twice from the app or
   Home Assistant, the valve stayed at the boost's opening for up to two minutes.** It now goes back to
-  where it was.
+  where it was. (PR #40)
 - **Fixed a bug in eQ-3's original firmware: from 23:30 on, the holiday screen proposed an end that had
   already passed,** 0:00 of the same day, so confirming it started no holiday. It now proposes 0:00 of
-  the next day.
+  the next day. (PR #43)
 - **The boost settings page shows the valve opening a boost really uses.** It showed 0 % until you set
-  one, while a boost used 80 %.
+  one, while a boost used 80 %. (PR #43)
 - **Fixed a bug in eQ-3's original firmware: turning the wheel on the programme's `0:00` screen changed
-  the target temperature** when the menu closed by itself.
+  the target temperature** when the menu closed by itself. (PR #43)
 - **Fixed a bug in eQ-3's original firmware: the thermostat froze for 3 seconds shortly after you
-  switched Bluetooth on.** Buttons and commands did nothing in that time.
+  switched Bluetooth on.** Buttons and commands did nothing in that time. (PR #45)
 - **Fixed a bug in eQ-3's original firmware: holding BOOST to pair could hang the thermostat.** With 1
   pairing PIN in 256, or a radio that did not answer, the display went blank and the heating stopped
-  until the batteries were changed.
+  until the batteries were changed. (PR #47)
 - **Fixed a bug in eQ-3's original firmware: the open-window icon could appear up to a minute late after a
-  boost.** It now shows as soon as the thermostat notices the window.
+  boost.** It now shows as soon as the thermostat notices the window. (PR #49)
 - **Fixed a bug in eQ-3's original firmware: the thermostat could stop answering every command from the app and
   Home Assistant until the batteries were taken out.** Everything else kept working. It was rare, and more
-  likely with many commands in a row. Now at most that one command is lost.
+  likely with many commands in a row. Now at most that one command is lost. (PR #51)
 
 ---
 
