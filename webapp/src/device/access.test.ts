@@ -13,6 +13,7 @@ import {
   clearDeviceKey,
   clearPin,
   decodeKeyStatus,
+  keyStored,
   setDeviceKey,
   setPin,
   spellsClear,
@@ -83,6 +84,15 @@ test('page 6’s flags, including both of them off, which is a state and not a s
   const bothOff = decodeKeyStatus(hex('510201010100' + '00' + '001a22aabbcc'))!
   expect(bothOff.broadcastOn).toBe(false)
   expect(bothOff.pinGateOn).toBe(false)
+})
+
+test('a refused key is told by the result byte, even while an older key is still in use', () => {
+  expect(keyStored(hex('510101010101' + '10' + '001a22aabbcc'))).toBe(true)
+  // As the thermostat answered with its memory full and no key before.
+  expect(keyStored(hex('510100000001' + '00' + '001a22aabbcc'))).toBe(false)
+  const replacing = hex('510101010001' + '00' + '001a22aabbcc')
+  expect(decodeKeyStatus(replacing)!.present).toBe(true)
+  expect(keyStored(replacing)).toBe(false)
 })
 
 test('the address comes back in printed order, which is what the broadcast needs', () => {
