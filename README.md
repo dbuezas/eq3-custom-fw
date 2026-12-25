@@ -28,6 +28,9 @@ Every eQ-3 firmware version is here too, so you can always put it back exactly a
 **[Bluetooth protocol →](PROTOCOL.md)** — everything a program needs to talk to a thermostat, if you
 want to build your own integration or app.
 
+**[Temperature control →](TEMPERATURE_CONTROL.md)** — how the thermostat decides how far to open the
+valve, and why it can overshoot.
+
 **[Home Assistant forum post →](https://community.home-assistant.io/t/custom-firmware-for-the-eq-3-cc-rt-ble-bthome-broadcasts-50-more-battery/1025955)**
 
 ## If the page can't help
