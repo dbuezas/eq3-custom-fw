@@ -31,6 +31,9 @@ want to build your own integration or app.
 **[Temperature control →](TEMPERATURE_CONTROL.md)** — how the thermostat decides how far to open the
 valve, and why it can overshoot.
 
+**[Hardware →](HARDWARE.md)** — the two chips, their pins, the display and how they talk to each other,
+if you want to write your own firmware.
+
 **[Home Assistant forum post →](https://community.home-assistant.io/t/custom-firmware-for-the-eq-3-cc-rt-ble-bthome-broadcasts-50-more-battery/1025955)**
 
 ## If the page can't help
