@@ -50,6 +50,8 @@ export type Need =
   | 'access'
   /** The settings report has arrived — `cmd 0x16`, which only our firmware answers. */
   | 'settings'
+  /** Both chips are on 2.04 or newer: the thermostat has `cmd 0x27` and the radio passes it on. */
+  | 'autoLock'
 
 export type Caps = {
   connected: boolean
@@ -105,6 +107,14 @@ export function gate(need: Need, c: Caps): Verdict {
       return isModRadio(c.chip)
         ? OK
         : { ok: false, reason: 'the radio runs the original firmware — install ours to use it' }
+    case 'autoLock': {
+      if (c.fw === null || c.chip === null)
+        return { ok: false, reason: 'still asking the thermostat what it runs' }
+      const radio = c.chip.major * 100 + c.chip.minor
+      return c.fw >= 204 && radio >= 504
+        ? OK
+        : { ok: false, reason: 'needs version 2.04 or newer — install it to use this' }
+    }
     case 'advName':
       // TWO STATES FAIL AND THEY SAY DIFFERENT THINGS. Not asked yet reads as waiting; asked and
       // never answered is a verdict on the RADIO and names what to do about it.

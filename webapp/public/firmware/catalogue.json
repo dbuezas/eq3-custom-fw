@@ -75,13 +75,13 @@
       "stm8": {
         "file": "stm8-2.04.enc",
         "bytes": 34816,
-        "sha256": "386890caaa171b7f98f2f914f2a772897402cf0f556f9c066e24b888e918d794",
+        "sha256": "ce092e51b2bda5c4d2879a1684535c6216f5d1264e5d385a068cfe669d4b0523",
         "expect": 204
       },
       "radio": {
         "file": "radio-2.04.bin",
         "bytes": 28176,
-        "sha256": "42f7bd92a8a6fcde0e88b83ce6f99d0cea9eae0059a8255d30433411fb27d4cb",
+        "sha256": "f4a13b45403d29870fa602aef8f40792367fc8f28ec92b8ce2a2d3400df7c75a",
         "expect": "5.4"
       }
     },

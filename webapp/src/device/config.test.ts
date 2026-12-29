@@ -10,14 +10,18 @@
 import { expect, test } from 'bun:test'
 
 import {
+  AUTO_LOCK_OFF,
   DESCALE_4_WEEKS,
   DESCALE_8_WEEKS,
   DESCALE_OFF,
   DESCALE_WEEKLY,
   SCREEN_BAR_VALVE,
+  decodeAutoLock,
   decodeSettings,
   isSettings,
+  readAutoLock,
   readSettings,
+  setAutoLock,
   setAutodetect,
   setBoostConfig,
   setComfortEco,
@@ -116,7 +120,16 @@ test('the stroke command carries BOTH values every time, so neither can be lost'
   expect(setDescale(DESCALE_OFF, true)).toEqual([0x17, 3, 1])
 })
 
-test('AN UNSET CELL ARRIVES AS ITS DEFAULT, so this app carries no defaults table', () => {
+test('the automatic child lock: read, set, and a refusal is not a choice', () => {
+  expect(readAutoLock()).toEqual([0x27, 0])
+  expect(setAutoLock(4)).toEqual([0x27, 4])
+  expect(decodeAutoLock(hex('012701'))).toBe(AUTO_LOCK_OFF)
+  expect(decodeAutoLock(hex('012706'))).toBe(6)
+  expect(decodeAutoLock(hex('0127ff'))).toBe(null)
+  expect(decodeAutoLock(hex('012202'))).toBe(null)
+})
+
+test('AN UNSET CELL ARRIVES AS ITS DEFAULT,so this app carries no defaults table', () => {
   // Boost was unset on the device, and the report said 5 min / 80 % -- what boost_seed really runs.
   const s = decodeSettings(REPORT)!
   expect(s.boostMinutes).not.toBe(0)

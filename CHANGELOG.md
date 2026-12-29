@@ -2,6 +2,10 @@
 
 ## 2.04 — this firmware
 
+- **The child lock can switch itself on.** Choose 10, 30 or 60 seconds, 5 minutes or 1 hour, and the
+  thermostat locks when it has not been touched for that long. It is off unless you choose a time, in
+  the menu under `bUttonS`, `LOC AUto`, or in the app's settings. An unlock from Home Assistant also
+  lasts only that long. (Fixes #59, PR #60)
 - **The encryption key, the PIN and the name are always saved.** With several phones paired, the
   Bluetooth chip's memory could be too full to keep them. The thermostat now remembers at most three
   paired phones or computers, and a fourth replaces one of them. If more are paired when you install

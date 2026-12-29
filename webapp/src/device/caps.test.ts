@@ -70,6 +70,14 @@ test('a radio newer than ours still counts as ours', () => {
   expect(gate('modRadio', caps({ chip: { product: 1, major: 6, minor: 2 } })).ok).toBe(true)
 })
 
+test('the automatic child lock needs 2.04 on BOTH chips', () => {
+  const radio = (minor: number) => ({ product: 1, major: 5, minor })
+  expect(gate('autoLock', caps({ fw: 204, chip: radio(4) })).ok).toBe(true)
+  expect(gate('autoLock', caps({ fw: 204, chip: radio(3) })).ok).toBe(false)
+  expect(gate('autoLock', caps({ fw: 203, chip: radio(4) })).reason).toContain('2.04')
+  expect(gate('autoLock', caps({ fw: 204, chip: null })).reason).toContain('still asking')
+})
+
 test('every release of ours counts as ours, not only the first', () => {
   // 2.01 reports 201. Matching 200 exactly greyed out every mod control on it.
   expect(gate('modThermostat', caps({ fw: 201 })).ok).toBe(true)
