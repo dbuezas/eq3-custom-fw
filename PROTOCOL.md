@@ -465,7 +465,8 @@ untouched, so every constraint is the client's.
 | `0x1A` | 2.00 only | `1A <1..8>` | Screen contrast, applied live. `0` restores the factory level |
 | `0xe0` | 2.00 only | `e0 <0\|1>` | Automatic window detection: `1` = the thermostat may decide for itself |
 | `0x17` | 2.00 only | `17 <0..3> <0\|1>` | How often the descaling run happens, and whether a flat battery holds it back. See below |
-| `0x16` | 2.00 only | `16` | **Read every setting above in one command.** See below |
+| `0x27` | 2.04 only | `27 <0..6>` | Lock the buttons and the wheel after a time without use; `0` just reports. See below |
+| `0x16` | 2.00 only | `16` | **Read every setting above in one command**, except `0x27`. See below |
 
 **`0xe0` is a stock id whose stock handler cannot be reached** — so 2.00 took the id over. Sending it
 to a thermostat on eQ-3's firmware changes nothing. Why the handler is unreachable there, I do not
@@ -501,6 +502,24 @@ back the device and not its own request. An argument out of range refuses the wh
 can stick with limescale, and this stroke is what prevents it.** It does **not** stop the thermostat
 adapting — ordinary valve movement keeps every value the regulation loop reads up to date. `1` still
 exercises the pin thirteen times a year and drops about three quarters of the minute-long silences.
+
+**`cmd 0x27` sets the automatic child lock.** It switches on the same lock as `0x80` when no button and
+no turn of the wheel has reached the thermostat for the chosen time:
+
+| send | locks after |
+|---|---|
+| `27 01` | never — **the default** |
+| `27 02` | 10 seconds |
+| `27 03` | 30 seconds |
+| `27 04` | 60 seconds |
+| `27 05` | 5 minutes |
+| `27 06` | 1 hour |
+
+It answers `01 27 <choice in force>`. `27 00` reads the choice and changes nothing, and a thermostat
+that was never told answers `1`. Anything above `6` answers `FF` and changes nothing. The time does not
+run while a menu is open, a button is held down or the thermostat is locked, and it starts again after
+every unlock, so `80 00 00` unlocks only for that long. Both chips must be on 2.04: an older radio does
+not pass the command on, and no answer comes.
 
 **`cmd 0x16` is how you read settings — do not read memory.** It answers `01 16` then 13 bytes, and
 **every byte is in the units of the command that sets it**, so a client can echo one straight back:

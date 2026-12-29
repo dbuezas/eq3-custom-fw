@@ -1,6 +1,6 @@
 import type { KeyStatus } from './access'
 import type { AdvName } from './advname'
-import { ADV_NORMAL, DESCALE_WEEKLY, type Settings } from './config'
+import { ADV_NORMAL, AUTO_LOCK_OFF, DESCALE_WEEKLY, type Settings } from './config'
 import type { Status } from './status'
 
 /**
@@ -41,8 +41,8 @@ export const exitTestMode = () => location.assign(location.pathname + location.h
 
 /** Everything the made-up thermostat says about itself, in the app's own types. */
 export const TEST_DEVICE = {
-  fw: 200,
-  chip: { product: 0x1000, major: 5, minor: 0 },
+  fw: 204,
+  chip: { product: 0x1000, major: 5, minor: 4 },
   /** Aired as `eQ3-Test`, which is what the Install tab shows. */
   advName: { name: 'Test', max: 15, error: null } satisfies AdvName,
   /** Broadcast on, gate off, no key: what a thermostat ships as, and what both switches move from. */
@@ -73,6 +73,7 @@ export const TEST_DEVICE = {
   } satisfies Settings,
   /** Not part of `Settings` — `cmd 0x16` does not carry it, so it is a field of its own here too. */
   advInterval: ADV_NORMAL,
+  autoLock: AUTO_LOCK_OFF,
   status: {
     mode: 'auto',
     boost: false,

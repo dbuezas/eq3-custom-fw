@@ -35,10 +35,13 @@ import { openIdAtom, unsavedAtom } from '@/state/route'
 import { decodeKeyStatus, type KeyStatus } from './access'
 import {
   decodeAdvInterval,
+  decodeAutoLock,
   decodeSettings,
   isAdvInterval,
+  isAutoLock,
   isSettings,
   readAdvInterval,
+  readAutoLock,
   readSettings,
   type Settings as DeviceSettings,
 } from './config'
@@ -485,6 +488,13 @@ export const advIntervalAtom = atom((get) => {
   return id ? get(advIntervalFor(id)) : null
 })
 
+/** The automatic child lock's choice — `cmd 0x27`, separate for the same reason. */
+export const autoLockFor = atomFamily((_id: string) => atom<number | null>(null))
+export const autoLockAtom = atom((get) => {
+  const id = get(activeIdAtom)
+  return id ? get(autoLockFor(id)) : null
+})
+
 /**
  * Move one thermostat's link state, and clear what no longer describes it.
  *
@@ -501,6 +511,7 @@ function setState(l: { id: string; device: BluetoothDevice | null }, s: LinkStat
     jotai.set(advNameFor(l.id), undefined)
     jotai.set(settingsFor(l.id), null)
     jotai.set(advIntervalFor(l.id), null)
+    jotai.set(autoLockFor(l.id), null)
   }
   jotai.set(deviceNameFor(l.id), s === 'disconnected' ? null : (l.device?.name ?? null))
   // **`waiting` SAYS NOTHING IN THE LOG, deliberately.** It is the ordinary second before an advert
@@ -1275,6 +1286,7 @@ function openTestDevice(id: string): boolean {
   jotai.set(deviceNameFor(id), aired(TEST_DEVICE.advName.name))
   jotai.set(settingsFor(id), TEST_DEVICE.settings)
   jotai.set(advIntervalFor(id), TEST_DEVICE.advInterval)
+  jotai.set(autoLockFor(id), TEST_DEVICE.autoLock)
   jotai.set(radioFlashableFor(id), true)
   return true
 }
@@ -1727,6 +1739,15 @@ export async function refreshAdvInterval(on: Link | null = active()): Promise<bo
   const r = await request(readAdvInterval(), isAdvInterval, DEFAULT_TRIES, on)
   const v = r && decodeAdvInterval(r)
   if (v) jotai.set(advIntervalFor(on.id), v)
+  return !!v
+}
+
+/** Ask for the automatic child lock (`cmd 0x27`) and file the answer. False when nothing came back. */
+export async function refreshAutoLock(on: Link | null = active()): Promise<boolean> {
+  if (!on) return false
+  const r = await request(readAutoLock(), isAutoLock, DEFAULT_TRIES, on)
+  const v = r && decodeAutoLock(r)
+  if (v) jotai.set(autoLockFor(on.id), v)
   return !!v
 }
 

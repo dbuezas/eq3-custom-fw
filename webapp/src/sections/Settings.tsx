@@ -3,6 +3,7 @@ import {
   CalendarDays,
   ChevronRight,
   Flame,
+  Lock,
   MonitorCog,
   Radio,
   Ruler,
@@ -29,6 +30,7 @@ import {
   ADV_FAST,
   ADV_NORMAL,
   ADV_SLOW,
+  AUTO_LOCK_OFF,
   DESCALE_4_WEEKS,
   DESCALE_8_WEEKS,
   DESCALE_OFF,
@@ -43,6 +45,7 @@ import {
   WINDOW_MAX_MINUTES,
   WINDOW_STEP_MINUTES,
   setAdvInterval,
+  setAutoLock,
   setAutodetect,
   setBoostConfig,
   setContrast,
@@ -54,7 +57,15 @@ import {
   settingAck,
   type Settings as DeviceSettings,
 } from '@/device/config'
-import { advIntervalAtom, refreshAdvInterval, refreshSettings, request, settingsAtom } from '@/device/link'
+import {
+  advIntervalAtom,
+  autoLockAtom,
+  refreshAdvInterval,
+  refreshAutoLock,
+  refreshSettings,
+  request,
+  settingsAtom,
+} from '@/device/link'
 import { connectedAtom } from '@/state/atoms'
 import { useGate } from '@/state/useGate'
 
@@ -74,6 +85,8 @@ export function Settings() {
   // The CONNECTION's, not this tab's — see `settingsAtom`.
   const cfg = useAtomValue(settingsAtom)
   const advInterval = useAtomValue(advIntervalAtom)
+  const canAutoLock = useGate('autoLock').ok
+  const autoLock = useAtomValue(autoLockAtom)
   const [open, setOpen] = useState<
     | null
     | 'boost'
@@ -85,6 +98,7 @@ export function Settings() {
     | 'window'
     | 'descale'
     | 'advInterval'
+    | 'autoLock'
   >(null)
 
   const load = useCallback(() => {
@@ -96,7 +110,11 @@ export function Settings() {
     void refreshAdvInterval().then((ok) => {
       if (!ok) log('could not read the advertising interval')
     })
-  }, [connected, mod.ok])
+    if (!canAutoLock) return
+    void refreshAutoLock().then((ok) => {
+      if (!ok) log('could not read the automatic child lock')
+    })
+  }, [connected, mod.ok, canAutoLock])
 
   // RE-READ WHENEVER THIS OPENS. NOT a poll: these change only when somebody changes them — the
   // thermostat's own wheel included — and a timer would be a second write producer on the queue.
@@ -160,6 +178,17 @@ export function Settings() {
             title="Advertising interval"
             value={advInterval ? advIntervalSummary(advInterval) : '…'}
             onClick={() => setOpen('advInterval')}
+          />
+        </ul>
+      </Gate>
+
+      <Gate need="autoLock">
+        <ul className="divide-y overflow-hidden rounded-xl border bg-card">
+          <Row
+            icon={Lock}
+            title="Automatic child lock"
+            value={autoLock ? autoLockSummary(autoLock) : '…'}
+            onClick={() => setOpen('autoLock')}
           />
         </ul>
       </Gate>
@@ -263,6 +292,9 @@ export function Settings() {
       )}
       {open === 'advInterval' && advInterval !== null && (
         <AdvIntervalSheet interval={advInterval} onClose={() => setOpen(null)} onApply={apply} />
+      )}
+      {open === 'autoLock' && autoLock !== null && (
+        <AutoLockSheet current={autoLock} onClose={() => setOpen(null)} onApply={apply} />
       )}
     </div>
   )
@@ -524,7 +556,7 @@ function Choice({
   onChange,
 }: {
   label: string
-  note: string
+  note?: string
   on: boolean
   onChange: () => void
 }) {
@@ -534,7 +566,7 @@ function Choice({
       <Checkbox id={id} checked={on} onCheckedChange={onChange} />
       <Label htmlFor={id} className="text-sm font-normal">
         {label}
-        <span className="block text-xs text-muted-foreground">{note}</span>
+        {note && <span className="block text-xs text-muted-foreground">{note}</span>}
       </Label>
     </div>
   )
@@ -612,6 +644,60 @@ const ADV_CHOICES = [
 
 function advIntervalSummary(v: number): string {
   return ADV_CHOICES.find((c) => c.value === v)?.label ?? `setting ${v}`
+}
+
+/** After how long without a touch the thermostat locks its buttons and wheel — `cmd 0x27`. */
+function AutoLockSheet({
+  current,
+  onClose,
+  onApply,
+}: {
+  current: number
+  onClose: () => void
+  onApply: ApplyFn
+}) {
+  const [choice, setChoice] = useState(current)
+  return (
+    <Sheet title="Automatic child lock" onClose={onClose}>
+      <div className="space-y-6">
+        <p className="text-xs text-muted-foreground">
+          Locks the buttons and the wheel when the thermostat has not been touched for this long.
+          Unlocking it from here or from Home Assistant also lasts only that long. To unlock it by
+          hand, press the left and right buttons together.
+        </p>
+
+        <fieldset className="space-y-2">
+          <legend className="text-sm font-medium">Lock after</legend>
+          {AUTO_LOCK_CHOICES.map((c) => (
+            <Choice
+              key={c.value}
+              label={c.label}
+              on={choice === c.value}
+              onChange={() => setChoice(c.value)}
+            />
+          ))}
+        </fieldset>
+
+        <Apply onClick={() => onApply(setAutoLock(choice), 'automatic child lock')} />
+      </div>
+    </Sheet>
+  )
+}
+
+/** The six values of `cmd 0x27`, from `../../../PROTOCOL.md`. */
+const AUTO_LOCK_CHOICES = [
+  { value: AUTO_LOCK_OFF, label: 'Never' },
+  { value: 2, label: '10 seconds' },
+  { value: 3, label: '30 seconds' },
+  { value: 4, label: '60 seconds' },
+  { value: 5, label: '5 minutes' },
+  { value: 6, label: '1 hour' },
+]
+
+function autoLockSummary(v: number): string {
+  if (v === AUTO_LOCK_OFF) return 'off'
+  const label = AUTO_LOCK_CHOICES.find((c) => c.value === v)?.label
+  return label ? `after ${label} without use` : `setting ${v}`
 }
 
 /** The two temperatures the thermostat's own comfort/eco button switches between. */

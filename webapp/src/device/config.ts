@@ -174,6 +174,29 @@ export function decodeAdvInterval(b: Reply): number | null {
   return v === ADV_FAST || v === ADV_NORMAL || v === ADV_SLOW ? v : null
 }
 
+/* ---- the automatic child lock --------------------------------------------------------------- */
+
+/**
+ * After how long without a touch the thermostat locks itself — `cmd 0x27`, whose values are in
+ * `../../../PROTOCOL.md`. Read with its own command, like the advertising interval.
+ */
+export const AUTO_LOCK_OFF = 1
+export const AUTO_LOCK_MAX = 6
+
+/** `27 00` — report the choice in force. Writes nothing. */
+export const readAutoLock = () => [0x27, 0x00]
+
+export const isAutoLock = byTag(0x27)
+
+export const setAutoLock = (choice: number) => [0x27, choice]
+
+/** Null for a refusal (`0xFF`) or a choice this app does not know. */
+export function decodeAutoLock(b: Reply): number | null {
+  if (!isAutoLock(b)) return null
+  const v = b[2]!
+  return v >= AUTO_LOCK_OFF && v <= AUTO_LOCK_MAX ? v : null
+}
+
 /**
  * `cmd 0x0E` — how long a boost lasts and how far it opens the valve.
  *
